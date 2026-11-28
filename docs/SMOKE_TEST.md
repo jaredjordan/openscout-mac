@@ -2,7 +2,9 @@
 
 CI compiles everything and runs the core tests, but it can't run the app, the helper or XPC. Run this on a Mac before merging a release. Record the result in the pull request.
 
-Setup:
+Run the automated half first: `bash scripts/smoke-test.sh` builds, launches, and checks 2, 5, 6, 9 and the helper restart, writing results to `~/Desktop/openscout-smoke-results.txt`. Then do the rest by hand.
+
+Manual setup, if you skip the script:
 
 ```sh
 brew install xcodegen clamav yara

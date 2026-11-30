@@ -1,5 +1,6 @@
 import OpenScoutCore
 import OpenScoutMac
+import AppKit
 import SwiftUI
 
 @main
@@ -49,7 +50,12 @@ struct MenuBarLabel: View {
             .accessibilityLabel(model.status?.accessibilityLabel ?? "OpenScout")
             .task {
                 model.start()
-                if !finishedFirstRun { openWindow(id: "setup") }
+                if !finishedFirstRun {
+                    // A menu bar app never comes forward on its own, so the setup
+                    // window would open behind whatever the user has in front.
+                    NSApplication.shared.activate()
+                    openWindow(id: "setup")
+                }
             }
     }
 }

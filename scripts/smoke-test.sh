@@ -50,8 +50,8 @@ test -x "$APP/Contents/MacOS/OpenScoutHelper" && test -f "$APP/Contents/Library/
 open "$APP"
 echo
 echo ">>> The setup window should open. Click Continue, then allow OpenScout in"
-echo ">>> System Settings > General > Login Items if macOS asks. Waiting up to 3 minutes."
-if wait_for 180 launchctl print "$TARGET"; then
+echo ">>> System Settings > General > Login Items if macOS asks. Waiting up to 5 minutes."
+if wait_for 300 launchctl print "$TARGET"; then
   pass "Check 2: helper registered and running ($TARGET)"
 else
   fail "Check 2: helper never started. Did you click Continue and allow it in Login Items?"

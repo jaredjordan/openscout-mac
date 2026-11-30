@@ -4,6 +4,9 @@ Every change to OpenScout is listed here, including detections that were added o
 
 ## [Unreleased]
 
+### Fixed
+- The setup window now opens in front of other apps on first launch. It used to open behind them, so it was easy to miss.
+
 ## [0.1.0-alpha.2] - 2026-11-27
 
 Fixes from an independent security review of alpha.1.

@@ -24,8 +24,25 @@ final class AppModel: ObservableObject {
         started = true
         connect()
         refresh()
+        scheduleRegistrationCheck()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
+        }
+    }
+
+    /// If the helper is registered but hasn't answered within ten seconds of launch, launchd is
+    /// probably refusing a registration made by an older build. Refresh it once per launch.
+    private func scheduleRegistrationCheck() {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard let self, self.status == nil, HelperRegistration.status == .enabled else { return }
+            do {
+                try await HelperRegistration.refreshRegistration()
+                self.connection?.invalidate()
+                self.connect()
+            } catch {
+                self.lastError = "OpenScout's helper isn't running. Open System Settings > General > Login Items and allow OpenScout."
+            }
         }
     }
 

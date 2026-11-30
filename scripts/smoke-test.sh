@@ -51,7 +51,8 @@ open "$APP"
 echo
 echo ">>> The setup window should open. Click Continue, then allow OpenScout in"
 echo ">>> System Settings > General > Login Items if macOS asks. Waiting up to 5 minutes."
-if wait_for 300 launchctl print "$TARGET"; then
+# Registered isn't enough: launchd can hold a job it refuses to start. Require it running.
+if wait_for 300 sh -c "launchctl print '$TARGET' | grep -q 'state = running'"; then
   pass "Check 2: helper registered and running ($TARGET)"
 else
   fail "Check 2: helper never started. Did you click Continue and allow it in Login Items?"

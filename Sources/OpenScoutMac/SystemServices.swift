@@ -19,6 +19,14 @@ public enum HelperRegistration {
 
     public static func unregister() throws { try service.unregister() }
 
+    /// Registers again from this copy of the app. macOS ties a login item to the code signature
+    /// that registered it, so after an update with a different signature launchd refuses to start
+    /// the old registration. Unregistering and registering again records the current signature.
+    public static func refreshRegistration() async throws {
+        try await service.unregister()
+        try service.register()
+    }
+
     public static func openLoginItemsSettings() { SMAppService.openSystemSettingsLoginItems() }
 }
 

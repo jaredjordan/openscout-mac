@@ -36,8 +36,20 @@ pass "Tools installed: xcodegen, clamav, yara"
 
 # 1. Build
 xcodegen generate >/dev/null || { fail "xcodegen generate"; exit 1; }
+# Sign with an Apple Development certificate when there is one. macOS pins an ad-hoc signed
+# login item to one exact build, so every ad-hoc rebuild is refused until it re-registers.
+# A team signature stays valid across rebuilds.
+SIGN=(CODE_SIGN_IDENTITY="-")
+DEV_CERT=$(security find-identity -v -p codesigning | sed -n 's/.*"\(Apple Development: .*\)"/\1/p' | head -1)
+if [ -n "$DEV_CERT" ]; then
+  TEAM=$(security find-certificate -c "$DEV_CERT" -p | openssl x509 -noout -subject | sed -n 's/.*OU *= *\([A-Z0-9]*\).*/\1/p')
+  SIGN=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$DEV_CERT" DEVELOPMENT_TEAM="$TEAM")
+  note "Signing with $DEV_CERT"
+else
+  note "No Apple Development certificate. Building ad hoc, so each rebuild needs the helper re-registered."
+fi
 if xcodebuild -quiet -project OpenScout.xcodeproj -scheme OpenScout -configuration Debug \
-     -derivedDataPath build CODE_SIGN_IDENTITY="-" build; then
+     -derivedDataPath build "${SIGN[@]}" build; then
   pass "Debug build"
 else
   fail "Debug build"; exit 1

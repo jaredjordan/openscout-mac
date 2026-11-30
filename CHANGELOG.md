@@ -9,6 +9,7 @@ Every change to OpenScout is listed here, including detections that were added o
 - Definitions now download on a standard Homebrew install. freshclam needs a config file that Homebrew doesn't create, so OpenScout now writes its own. Update failures now show in Recent Activity instead of failing silently.
 - Until the first definitions are installed, OpenScout retries the download every hour instead of every four hours.
 - If the background helper is registered but macOS won't start it, which happens after an update signed differently from the build that first registered it, OpenScout registers it again on launch.
+- New startup items and downloads are checked right away, even while definitions are downloading or a scan is running. They used to wait behind those jobs, for up to an hour on first launch.
 
 ## [0.1.0-alpha.2] - 2026-11-27
 

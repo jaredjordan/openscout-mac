@@ -16,6 +16,10 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
     private var downloadsWatcher: FileWatcher?
     private var timer: DispatchSourceTimer?
     private let work = DispatchQueue(label: "openscout.work", qos: .utility)
+    /// Startup-item and Downloads checks get their own queue so a definitions download or a long
+    /// scan on `work` never delays noticing a new login item. Everything they touch is either
+    /// serialized (StateStore) or locked (AllowStore).
+    private let watch = DispatchQueue(label: "openscout.watch", qos: .userInitiated)
     private let control = NSLock()
     private var scanProgress: Double?
     private var scanPaused = false
@@ -43,11 +47,11 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
             }
         }
         startupWatcher = FileWatcher(paths: startupDirs.map(\.path)) { [weak self] _ in
-            self?.work.async { self?.checkStartupItems() }
+            self?.watch.async { self?.checkStartupItems() }
         }
         startupWatcher?.start()
         downloadsWatcher = FileWatcher(paths: [Paths.downloads.path]) { [weak self] changed in
-            self?.work.async { self?.scanNewDownloads(changed) }
+            self?.watch.async { self?.scanNewDownloads(changed) }
         }
         downloadsWatcher?.start()
 

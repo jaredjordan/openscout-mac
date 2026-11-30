@@ -6,6 +6,8 @@ Every change to OpenScout is listed here, including detections that were added o
 
 ### Fixed
 - The setup window now opens in front of other apps on first launch. It used to open behind them, so it was easy to miss.
+- Definitions now download on a standard Homebrew install. freshclam needs a config file that Homebrew doesn't create, so OpenScout now writes its own. Update failures now show in Recent Activity instead of failing silently.
+- Until the first definitions are installed, OpenScout retries the download every hour instead of every four hours.
 
 ## [0.1.0-alpha.2] - 2026-11-27
 

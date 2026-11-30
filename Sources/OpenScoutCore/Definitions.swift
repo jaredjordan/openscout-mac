@@ -151,10 +151,13 @@ public struct UpdatePolicy: Sendable {
     /// Older than this and the menu bar mark changes.
     public static let staleAfter: TimeInterval = 3 * 24 * 60 * 60
 
-    public static func shouldCheckClamAV(lastCheck: Date?, now: Date) -> Bool {
+    /// With no definitions installed yet, retry as often as ClamAV allows (hourly) rather than
+    /// waiting the usual four hours, so a failed first download doesn't leave the Mac unprotected.
+    public static func shouldCheckClamAV(lastCheck: Date?, now: Date, haveDefinitions: Bool = true) -> Bool {
         guard let lastCheck else { return true }
         let elapsed = now.timeIntervalSince(lastCheck)
-        return elapsed >= clamAVMinimumInterval && elapsed >= clamAVCheckInterval
+        guard elapsed >= clamAVMinimumInterval else { return false }
+        return !haveDefinitions || elapsed >= clamAVCheckInterval
     }
 
     public static func shouldCheckYARA(lastCheck: Date?, now: Date) -> Bool {

@@ -69,8 +69,9 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         let (lastCheck, lastQuick, lastFull, settings) = store.read {
             ($0.lastClamAVCheck, $0.lastQuickScan, $0.lastFullScan, $0.settings)
         }
-        if UpdatePolicy.shouldCheckClamAV(lastCheck: lastCheck, now: now) {
-            _ = refreshClamAV()
+        let haveDefinitions = FileManager.default.fileExists(atPath: definitions.currentDirectory(source: "clamav").path)
+        if UpdatePolicy.shouldCheckClamAV(lastCheck: lastCheck, now: now, haveDefinitions: haveDefinitions) {
+            if let problem = refreshClamAV() { store.log(problem) }
         }
         if ScanPlanner.quickScanDue(lastQuickScan: lastQuick, now: now, settings: settings) {
             runScan(.quick, userStarted: false)
@@ -265,9 +266,21 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         // verifies ClamAV's signatures on the .cvd files itself.
         let mirror = Paths.support.appendingPathComponent("freshclam", isDirectory: true)
         try? FileManager.default.createDirectory(at: mirror, withIntermediateDirectories: true)
-        let result = ProcessCommandRunner().run(freshclam, ["--datadir=\(mirror.path)", "--stdout", "--no-warnings"],
-                                                timeout: 900)
-        guard result.exitCode == 0 else { return "ClamAV update failed: \(result.stderr.prefix(300))" }
+        // Homebrew ships only a sample freshclam.conf, and freshclam refuses to run without one.
+        // OpenScout writes its own so it never depends on, or edits, the system copy.
+        let config = Paths.support.appendingPathComponent("freshclam.conf")
+        do {
+            try "DatabaseMirror database.clamav.net\n".write(to: config, atomically: true, encoding: .utf8)
+        } catch {
+            return "ClamAV update failed: couldn't write freshclam.conf (\(error))"
+        }
+        let result = ProcessCommandRunner().run(freshclam, ["--config-file=\(config.path)", "--datadir=\(mirror.path)",
+                                                            "--stdout", "--no-warnings"], timeout: 900)
+        guard result.exitCode == 0 else {
+            // With --stdout, freshclam writes its errors to standard output.
+            let detail = result.stderr.isEmpty ? result.stdout : result.stderr
+            return "ClamAV update failed: \(detail.suffix(300))"
+        }
         do {
             let names = try FileManager.default.contentsOfDirectory(atPath: mirror.path)
                 .filter { $0.hasSuffix(".cvd") || $0.hasSuffix(".cld") }

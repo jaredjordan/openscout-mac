@@ -114,6 +114,9 @@ final class DefinitionTests: XCTestCase {
         XCTAssertFalse(UpdatePolicy.shouldCheckClamAV(lastCheck: now.addingTimeInterval(-30 * 60), now: now))
         XCTAssertFalse(UpdatePolicy.shouldCheckClamAV(lastCheck: now.addingTimeInterval(-3 * 3600), now: now))
         XCTAssertTrue(UpdatePolicy.shouldCheckClamAV(lastCheck: now.addingTimeInterval(-4 * 3600), now: now))
+        // No definitions yet: retry hourly, never sooner.
+        XCTAssertFalse(UpdatePolicy.shouldCheckClamAV(lastCheck: now.addingTimeInterval(-30 * 60), now: now, haveDefinitions: false))
+        XCTAssertTrue(UpdatePolicy.shouldCheckClamAV(lastCheck: now.addingTimeInterval(-3600), now: now, haveDefinitions: false))
         XCTAssertFalse(UpdatePolicy.shouldCheckYARA(lastCheck: now.addingTimeInterval(-23 * 3600), now: now))
         XCTAssertTrue(UpdatePolicy.shouldCheckYARA(lastCheck: now.addingTimeInterval(-24 * 3600), now: now))
         XCTAssertFalse(UpdatePolicy.isStale(lastUpdate: now.addingTimeInterval(-2 * 86400), now: now))

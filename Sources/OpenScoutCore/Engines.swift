@@ -150,12 +150,14 @@ public struct ClamAVEngine: ScanEngine {
             var isDir: ObjCBool = false
             guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir) else { out.append(path); continue }
             guard isDir.boolValue else { out.append(path); continue }
-            guard let walker = FileManager.default.enumerator(
-                at: URL(fileURLWithPath: path), includingPropertiesForKeys: [.isRegularFileKey],
-                options: [], errorHandler: { _, _ in true }) else { continue }
-            for case let url as URL in walker
-                where (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
-                out.append(url.path)
+            // Paths are built from the folder as given, so results name files the way the
+            // caller does (on macOS a URL walk would turn /var into /private/var).
+            guard let walker = FileManager.default.enumerator(atPath: path) else { continue }
+            let base = path.hasSuffix("/") ? String(path.dropLast()) : path
+            for case let relative as String in walker {
+                let full = base + "/" + relative
+                let type = (try? FileManager.default.attributesOfItem(atPath: full))?[.type] as? FileAttributeType
+                if type == .typeRegular { out.append(full) }
             }
         }
         return out.sorted()

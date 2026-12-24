@@ -114,6 +114,41 @@ final class RoundTwoTests: XCTestCase {
         gate.signal()
     }
 
+    func testOnlyOneScanRunsAtATime() {
+        let runner = ScanRunner()
+        let gate = DispatchSemaphore(value: 0)
+        let finished = DispatchSemaphore(value: 0)
+        XCTAssertTrue(runner.start { gate.wait(); finished.signal() })
+        XCTAssertFalse(runner.start {}, "a second scheduled scan is dropped while one runs")
+        gate.signal()
+        XCTAssertEqual(finished.wait(timeout: .now() + 2), .success)
+        let next = DispatchSemaphore(value: 0)
+        var started = false
+        for _ in 0..<50 where !started {
+            started = runner.start { next.signal() }
+            if !started { Thread.sleep(forTimeInterval: 0.02) }
+        }
+        XCTAssertTrue(started)
+        XCTAssertEqual(next.wait(timeout: .now() + 2), .success)
+    }
+
+    // MARK: OS-BUG-012
+
+    func testNotificationButtonsReachTheHelper() {
+        let id = UUID().uuidString
+        XCTAssertEqual(NotificationRouting.command(actionIdentifier: NotificationRouting.quarantineAction,
+                                                   userInfo: ["findingID": id]), .quarantine(findingID: id))
+        XCTAssertEqual(NotificationRouting.command(actionIdentifier: NotificationRouting.reviewAction,
+                                                   userInfo: ["findingID": id]), .review(findingID: id))
+        XCTAssertEqual(NotificationRouting.command(actionIdentifier: NotificationRouting.defaultAction,
+                                                   userInfo: [:]), .review(findingID: nil))
+        XCTAssertEqual(NotificationRouting.command(actionIdentifier: NotificationRouting.quarantineAction,
+                                                   userInfo: ["findingID": "../../etc"]), .nothing,
+                       "only a finding id is acted on")
+        XCTAssertEqual(NotificationRouting.command(actionIdentifier: NotificationRouting.dismissAction,
+                                                   userInfo: ["findingID": id]), .nothing)
+    }
+
     // MARK: OS-BUG-013
 
     func testAZipEntryOverTheSizeLimitIsListedAsTooLarge() throws {
@@ -127,6 +162,16 @@ final class RoundTwoTests: XCTestCase {
     }
 
     // MARK: OS-BUG-014
+
+    func testAZipWithOnlySmallEntriesIsNotListed() throws {
+        let zip = try makeTempDir().appendingPathComponent("small.zip")
+        try writeZip(at: zip, entryName: "inner.bin", uncompressedSize: 1_000)
+        XCTAssertFalse(ArchiveInspector.hasEntry(atPath: zip.path, largerThan: 512 * 1024 * 1024))
+        XCTAssertTrue(ArchiveInspector.hasEntry(atPath: zip.path, largerThan: 999))
+        let notZip = zip.deletingLastPathComponent().appendingPathComponent("plain.txt")
+        try Data("PK but not a zip".utf8).write(to: notZip)
+        XCTAssertFalse(ArchiveInspector.hasEntry(atPath: notZip.path, largerThan: 0))
+    }
 
     func testAnUnreadableStartupPlistBecomesAFinding() throws {
         let store = AllowStore(fileURL: try makeTempDir().appendingPathComponent("allow.json"))

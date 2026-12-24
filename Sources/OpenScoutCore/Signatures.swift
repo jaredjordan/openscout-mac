@@ -24,6 +24,7 @@ public struct SignatureInfo: Codable, Equatable, Sendable {
 
     public static let adHocProblem = "it has only an ad-hoc signature, with no developer identity"
     public static let invalidProblem = "its bytes no longer match its signature"
+    public static let timedOutProblem = "the signature check couldn't finish in time"
 }
 
 /// Reads code signatures with Apple's own tools, codesign and spctl.
@@ -38,14 +39,19 @@ public struct SignatureChecker: Sendable {
 
     public func check(path: String) -> SignatureInfo {
         let sign = runner.run(codesignPath, ["-dv", "--verbose=2", "--", path], timeout: 30)
+        if sign.timedOut { return SignatureInfo(isSigned: false, notarized: false, problem: SignatureInfo.timedOutProblem) }
         // codesign prints signature details to stderr.
         var info = Self.parseCodesign(exitCode: sign.exitCode, output: sign.stderr + sign.stdout)
         // -dv only displays a signature. --verify checks it against the file's bytes.
         if info.isSigned {
             let verify = runner.run(codesignPath, ["--verify", "--strict", "--", path], timeout: 60)
-            if verify.exitCode != 0 {
+            if verify.timedOut {
+                // A slow check says nothing about the bytes, so it isn't reported as tampering.
                 info = SignatureInfo(isSigned: false, authority: info.authority, teamID: info.teamID,
-                                     problem: SignatureInfo.invalidProblem)
+                                     problem: SignatureInfo.timedOutProblem, identifier: info.identifier)
+            } else if verify.exitCode != 0 {
+                info = SignatureInfo(isSigned: false, authority: info.authority, teamID: info.teamID,
+                                     problem: SignatureInfo.invalidProblem, identifier: info.identifier)
             }
         }
         if info.isSigned {
@@ -63,10 +69,14 @@ public struct SignatureChecker: Sendable {
         }
         var authority: String?
         var teamID: String?
+        var identifier: String?
         var adHoc = false
         for raw in output.split(whereSeparator: \.isNewline) {
             let line = String(raw)
             if line == "Signature=adhoc" { adHoc = true }
+            if identifier == nil, line.hasPrefix("Identifier=") {
+                identifier = String(line.dropFirst("Identifier=".count))
+            }
             if authority == nil, line.hasPrefix("Authority=") {
                 authority = String(line.dropFirst("Authority=".count))
             }
@@ -78,7 +88,7 @@ public struct SignatureChecker: Sendable {
         // Anyone can ad-hoc sign a program, and the linker does it for every arm64 build, so it
         // says nothing about who made it.
         if adHoc { return SignatureInfo(isSigned: false, teamID: teamID, problem: SignatureInfo.adHocProblem) }
-        return SignatureInfo(isSigned: true, authority: authority, teamID: teamID)
+        return SignatureInfo(isSigned: true, authority: authority, teamID: teamID, identifier: identifier)
     }
 
     /// spctl says `source=Notarized Developer ID` for notarized apps.

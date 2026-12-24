@@ -30,8 +30,9 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(engine.scan(paths: ["/a"]).errors, ["clamscan timed out"])
         XCTAssertEqual(engine.scan(paths: []), EngineScanResult())
 
+        // OpenScout walks folders itself (OS-BUG-015), so clamscan is never asked to.
         _ = engine.scan(paths: ["/Applications"], recursive: true)
-        XCTAssertTrue(runner.calls.last?.1.contains("--recursive") == true)
+        XCTAssertFalse(runner.calls.last?.1.contains("--recursive") == true)
     }
 
     func testClamAVKeepsDetectionsWhenAnotherFileFails() {
@@ -183,12 +184,18 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(runner.calls.count, 1)
     }
 
-    func testRecursiveScanAcceptsFilesInsideInputs() {
+    func testRecursiveScanAcceptsFilesInsideInputs() throws {
+        let dir = try makeTempDir()
+        let inner = dir.appendingPathComponent("X.app/Contents/MacOS", isDirectory: true)
+        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+        let program = inner.appendingPathComponent("X").path
+        try Data("x".utf8).write(to: URL(fileURLWithPath: program))
         let runner = FakeRunner()
-        runner.results["/c"] = CommandResult(exitCode: 1, stdout: "/Applications/X.app/Contents/MacOS/X: Bad FOUND\n/Elsewhere/y: Bad FOUND\n")
+        runner.results["/c"] = CommandResult(exitCode: 1, stdout: "\(program): Bad FOUND\n/Elsewhere/y: Bad FOUND\n")
         let result = ClamAVEngine(clamscanPath: "/c", databaseDirectory: "/db", runner: runner)
-            .scan(paths: ["/Applications"], recursive: true)
-        XCTAssertEqual(result.matches.map(\.path), ["/Applications/X.app/Contents/MacOS/X"])
+            .scan(paths: [dir.path], recursive: true)
+        XCTAssertEqual(result.matches.map(\.path), [program])
+        XCTAssertEqual(runner.calls.last?.1.last, program, "the folder's files are passed, not the folder")
     }
 
     func testYaraParseAttachesMatchedStrings() {

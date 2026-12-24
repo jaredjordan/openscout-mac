@@ -104,17 +104,29 @@ public struct ClamAVEngine: ScanEngine {
     }
 
     public func scan(paths: [String], recursive: Bool) -> EngineScanResult {
-        guard !paths.isEmpty else { return EngineScanResult() }
+        // OpenScout walks folders itself and hands clamscan only files, so every file gets the
+        // checks below. clamscan walking a folder would read crafted names inside it unchecked.
+        let files = recursive ? Self.expandFolders(paths) : paths
+        guard !files.isEmpty else { return EngineScanResult() }
         // Files over the size limit are set aside before clamscan runs (see sizeLimitBytes).
-        // clamscan walks the folders of a recursive scan itself, so those can't be checked here.
-        let oversized = recursive ? [] : paths.filter { (fileByteCount(atPath: $0) ?? 0) > sizeLimitBytes }
+        let oversized = files.filter { (fileByteCount(atPath: $0) ?? 0) > sizeLimitBytes }
         let oversizedSet = Set(oversized)
-        let candidates = paths.filter { !oversizedSet.contains($0) }
+        let candidates = files.filter { !oversizedSet.contains($0) }
+        // An archive holding an entry over the limit is scanned, but only partly, so it's also
+        // listed as not fully scanned unless something was found in it.
+        let partial = candidates.filter { ArchiveInspector.hasEntry(atPath: $0, largerThan: sizeLimitBytes) }
         // A path with a newline can forge output lines for its neighbors, so each one is
         // scanned alone and any detection is attributed to it directly.
         let unsafe = candidates.filter(Self.canForgeOutputLines)
-        let normal = candidates.filter { !unsafe.contains($0) }
-        var out = normal.isEmpty ? EngineScanResult() : scanBatch(normal, recursive: recursive)
+        let unsafeSet = Set(unsafe)
+        let normal = candidates.filter { !unsafeSet.contains($0) }
+        var out = EngineScanResult()
+        for start in stride(from: 0, to: normal.count, by: Self.batchSize) {
+            let batch = scanBatch(Array(normal[start..<min(start + Self.batchSize, normal.count)]), recursive: false)
+            out.matches += batch.matches
+            out.errors += batch.errors
+            out.skipped += batch.skipped
+        }
         out.skipped += oversized
         for path in unsafe {
             let single = scanSingleUnsafe(path)
@@ -122,7 +134,31 @@ public struct ClamAVEngine: ScanEngine {
             out.errors += single.errors
             out.skipped += single.skipped
         }
+        for path in partial where !out.skipped.contains(path) && !out.matches.contains(where: { $0.path == path }) {
+            out.skipped.append(path)
+        }
         return out
+    }
+
+    /// Paths per clamscan run, well under the system's limit on command-line length.
+    static let batchSize = 200
+
+    /// Replaces each folder with the regular files under it. Symbolic links aren't followed.
+    static func expandFolders(_ paths: [String]) -> [String] {
+        var out: [String] = []
+        for path in paths {
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir) else { out.append(path); continue }
+            guard isDir.boolValue else { out.append(path); continue }
+            guard let walker = FileManager.default.enumerator(
+                at: URL(fileURLWithPath: path), includingPropertiesForKeys: [.isRegularFileKey],
+                options: [], errorHandler: { _, _ in true }) else { continue }
+            for case let url as URL in walker
+                where (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+                out.append(url.path)
+            }
+        }
+        return out.sorted()
     }
 
     /// True for a path that could split one clamscan output line into several. The parser splits
@@ -374,6 +410,32 @@ public enum FindingBuilder {
             evidence: Evidence(path: path, engine: .clamAV, ruleID: "OS-SCAN-0001",
                                matchDetail: "Unreadable or over the size limit"),
             foundAt: now)
+    }
+
+    public static func finding(forUnreadableStartupItem path: String, now: Date = Date()) -> Finding {
+        let name = URL(fileURLWithPath: path).lastPathComponent
+        return Finding(
+            title: "Couldn't read startup item \(name)",
+            summary: "\(name) is in a folder macOS starts programs from, but OpenScout couldn't read it, so it hasn't been checked.",
+            recommendation: "Recommended: Review it. Quarantine it if you don't recognize it.",
+            severity: .medium,
+            evidence: Evidence(path: path, engine: .startupWatcher, ruleID: "OS-STARTUP-0006",
+                               matchDetail: "Unreadable or not a valid startup item"),
+            foundAt: now)
+    }
+
+    /// An item the person allowed that now runs a different program than when they allowed it.
+    public static func finding(forChangedProgram item: StartupItem, signature: SignatureInfo?,
+                               programIdentity: String?, now: Date = Date()) -> Finding {
+        var finding = finding(forNewStartupItem: item, signature: signature, now: now)
+        finding.title = "Allowed startup item runs a different program"
+        finding.summary = "You allowed \(item.label), but the program it runs has changed since then. "
+            + finding.summary
+        finding.severity = max(finding.severity, .medium)
+        finding.recommendation = "Recommended: Quarantine. You can undo this."
+        finding.evidence.ruleID = "OS-STARTUP-0005"
+        finding.evidence.programIdentity = programIdentity
+        return finding
     }
 
     public static func finding(forNewStartupItem item: StartupItem, signature: SignatureInfo?,

@@ -46,6 +46,21 @@ public final class AllowStore: @unchecked Sendable {
         return entries.contains { $0.path == path && $0.sha256 == sha256 }
     }
 
+    public func entry(path: String, sha256: String) -> AllowEntry? {
+        lock.lock(); defer { lock.unlock() }
+        return entries.first { $0.path == path && $0.sha256 == sha256 }
+    }
+
+    /// For a startup item: allowed only while it still runs the program it ran when allowed.
+    /// An entry saved before program identities were kept matches nothing here, so such an item
+    /// is shown once more and allowed again with its program.
+    public func isAllowed(path: String, sha256: String, programIdentity: String?) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return entries.contains {
+            $0.path == path && $0.sha256 == sha256 && $0.programIdentity != nil && $0.programIdentity == programIdentity
+        }
+    }
+
     /// Allowing is the second step of a two-step action. The UI must show the consequence
     /// and get confirmation before calling this.
     public func allow(_ entry: AllowEntry) throws {

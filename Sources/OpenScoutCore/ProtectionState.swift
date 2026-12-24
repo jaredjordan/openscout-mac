@@ -64,10 +64,11 @@ public enum ProtectionState {
     public static func accessibilityLabel(for state: MarkState, inputs: ProtectionInputs) -> String {
         switch state {
         case .scanning:
+            let verb = inputs.scanPaused ? "scan paused" : "scanning"
             if let p = inputs.scanProgress {
-                return "OpenScout, scanning, \(Int((p * 100).rounded())) percent"
+                return "OpenScout, \(verb), \(Int((p * 100).rounded())) percent"
             }
-            return "OpenScout, scanning"
+            return "OpenScout, \(verb)"
         case .review:
             let n = inputs.openFindings
             return "OpenScout, \(n) \(n == 1 ? "finding needs" : "findings need") review"

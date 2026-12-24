@@ -63,9 +63,9 @@ public enum PrivacySettings {
 /// User notifications. A new startup item gets Quarantine and Review, never Allow:
 /// Allow only happens in the inspector, behind a confirmation.
 public enum Notifier {
-    public static let findingCategory = "OPENSCOUT_FINDING"
-    public static let quarantineAction = "QUARANTINE"
-    public static let reviewAction = "REVIEW"
+    public static let findingCategory = NotificationRouting.findingCategory
+    public static let quarantineAction = NotificationRouting.quarantineAction
+    public static let reviewAction = NotificationRouting.reviewAction
 
     public static func registerCategories() {
         let quarantine = UNNotificationAction(identifier: quarantineAction, title: "Quarantine", options: [])

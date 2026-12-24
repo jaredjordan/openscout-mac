@@ -1,0 +1,47 @@
+import Foundation
+
+/// Reads a zip file's directory, never its contents, to find entries too large for ClamAV to
+/// scan fully. ClamAV 1.5 scans only the first part of such an entry and reports nothing, so
+/// without this an archive like that would read as clean.
+public enum ArchiveInspector {
+    /// The most of a zip's directory that's read, so a hostile archive can't make this slow.
+    static let maxDirectoryBytes = 32 * 1024 * 1024
+
+    /// True when `path` is a zip with an entry larger than `limit` bytes once unpacked, or one
+    /// whose size is recorded in the zip64 form (which only entries past 4 GB need).
+    public static func hasEntry(atPath path: String, largerThan limit: Int64) -> Bool {
+        guard let handle = FileHandle(forReadingAtPath: path) else { return false }
+        defer { try? handle.close() }
+        guard let head = try? handle.read(upToCount: 4), head == Data([0x50, 0x4B, 0x03, 0x04]),
+              let size = try? handle.seekToEnd(), size >= 22 else { return false }
+        // The end-of-directory record sits in the last 22 bytes plus an optional comment.
+        let tailLength = min(size, 22 + 65_535)
+        guard (try? handle.seek(toOffset: size - tailLength)) != nil,
+              let tail = try? handle.read(upToCount: Int(tailLength)), tail.count >= 22 else { return false }
+        let bytes = [UInt8](tail)
+        guard let eocd = stride(from: bytes.count - 22, through: 0, by: -1).first(where: {
+            bytes[$0] == 0x50 && bytes[$0 + 1] == 0x4B && bytes[$0 + 2] == 0x05 && bytes[$0 + 3] == 0x06
+        }) else { return false }
+        let directorySize = UInt64(u32(bytes, eocd + 12))
+        let directoryOffset = UInt64(u32(bytes, eocd + 16))
+        // 0xFFFFFFFF means the real values are in a zip64 record: only archives past 4 GB use it.
+        if directorySize == 0xFFFF_FFFF || directoryOffset == 0xFFFF_FFFF { return true }
+        guard directoryOffset + directorySize <= size else { return false }
+        let readLength = Int(min(directorySize, UInt64(maxDirectoryBytes)))
+        guard (try? handle.seek(toOffset: directoryOffset)) != nil,
+              let directoryData = try? handle.read(upToCount: readLength) else { return false }
+        let dir = [UInt8](directoryData)
+        var at = 0
+        while at + 46 <= dir.count, u32(dir, at) == 0x0201_4B50 {
+            let unpacked = u32(dir, at + 24)
+            if unpacked == 0xFFFF_FFFF || Int64(unpacked) > limit { return true }
+            at += 46 + Int(u16(dir, at + 28)) + Int(u16(dir, at + 30)) + Int(u16(dir, at + 32))
+        }
+        return false
+    }
+
+    private static func u16(_ b: [UInt8], _ i: Int) -> UInt16 { UInt16(b[i]) | UInt16(b[i + 1]) << 8 }
+    private static func u32(_ b: [UInt8], _ i: Int) -> UInt32 {
+        UInt32(b[i]) | UInt32(b[i + 1]) << 8 | UInt32(b[i + 2]) << 16 | UInt32(b[i + 3]) << 24
+    }
+}

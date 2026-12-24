@@ -4,6 +4,29 @@ Every change to OpenScout is listed here, including detections that were added o
 
 ## [Unreleased]
 
+## [0.1.0-alpha.6] - 2026-12-24
+
+Second round of verification testing. Every fix has a test that failed before it. See docs/VERIFICATION.md.
+
+### Fixed
+- A startup item you allowed is flagged again if the program it runs changes. A signed update from the same developer isn't. Items allowed before this version are shown once more to be allowed again. See docs/decisions/0006-allowed-startup-items.md (proposed).
+- A finding whose file changed while it was open now replaces the old one and is shown as new.
+- A startup file OpenScout can't read is now listed as a finding instead of only written to the log.
+- An archive holding a file too large for ClamAV to scan fully is now listed as too large to scan, not as clean.
+- The Quarantine and Review buttons on a finding's notification now work.
+- Scans run on their own queue, so a long or paused full scan no longer holds up definitions updates. Only one scan runs at a time.
+- VoiceOver now says when a scan is paused.
+- A clean scan now clears an earlier Downloads scan problem, unless that problem came up while the scan was running.
+- The message for a discarded definitions update no longer says it's held for review.
+- The scan status shared between the helper's queues is now locked.
+- The scan skip list matches whole folder names again.
+- A signature check that runs out of time no longer reads as a file whose bytes don't match its signature.
+- Folder scans now check every file inside the folder the same way single files are checked.
+
+### Added
+- CI checks that validly signed apps from other developers still read as signed, using whichever are installed on GitHub's Mac machine.
+- CI runs the thread-safety tests with the thread sanitizer.
+
 ## [0.1.0-alpha.5] - 2026-12-24
 
 Fixes found in verification testing. See docs/VERIFICATION.md.

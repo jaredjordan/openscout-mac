@@ -16,6 +16,7 @@ final class SystemCheckTests: XCTestCase {
         XCTAssertTrue(info.isSigned)
         XCTAssertEqual(info.authority, "Developer ID Application: Plex, Inc. (K4QJ56KR4A)")
         XCTAssertEqual(info.teamID, "K4QJ56KR4A")
+        XCTAssertEqual(info.identifier, "tv.plex.plexamp")
 
         let adhoc = SignatureChecker.parseCodesign(exitCode: 0, output: "Signature=adhoc\nTeamIdentifier=not set")
         XCTAssertFalse(adhoc.isSigned, "an ad-hoc signature carries no developer identity")

@@ -4,48 +4,76 @@ import Foundation
 // The helper only wires them to its queues, files and notifications.
 
 public enum ScanCompletion {
-    /// Whether a finished quick or full scan clears an earlier Downloads scan failure.
+    /// Whether a finished quick or full scan clears an earlier Downloads scan failure. Only a scan
+    /// that ran to the end with every engine working says anything, and only about a failure from
+    /// before it started: a failure during the scan may be about a file the scan never reached.
     public static func clearsDownloadProblems(cancelled: Bool, scanProblems: [String],
                                               scanStarted: Date, lastDownloadFailure: Date?) -> Bool {
-        false
+        guard !cancelled, scanProblems.isEmpty else { return false }
+        guard let failure = lastDownloadFailure else { return true }
+        return failure < scanStarted
     }
 }
 
 public enum DefinitionMessages {
     /// What the status and the log say when an update is discarded because it flagged apps
-    /// that the definitions in use don't flag.
+    /// that the definitions in use don't flag. Nothing is kept, so nothing is offered for review.
     public static func discardedUpdate(flaggedCount: Int) -> (status: String, log: String) {
-        ("Update held for review",
-         "Held a ClamAV update: it flagged \(flaggedCount) installed apps it didn't flag before")
+        ("ClamAV update not installed: it flagged apps the definitions in use don't",
+         "Didn't install a ClamAV update: it flagged \(flaggedCount) installed apps the definitions in use don't flag")
     }
 }
 
 /// A value that one thread writes and others read.
 public final class SharedValue<Value>: @unchecked Sendable {
+    private let lock = NSLock()
     private var value: Value
 
     public init(_ value: Value) { self.value = value }
 
-    public func get() -> Value { value }
-    public func set(_ newValue: Value) { value = newValue }
+    public func get() -> Value { lock.lock(); defer { lock.unlock() }; return value }
+    public func set(_ newValue: Value) { lock.lock(); value = newValue; lock.unlock() }
 }
 
-/// Runs scans. `start` is called from the helper's timer queue.
+/// Runs one scan at a time on its own queue, so a long or paused scan never holds up the
+/// helper's timer, definitions updates or replies.
 public final class ScanRunner: @unchecked Sendable {
-    public init() {}
+    private let queue: DispatchQueue
+    private let lock = NSLock()
+    private var busy = false
 
-    public func start(_ job: @escaping @Sendable () -> Void) {
-        job()
+    public init(label: String = "openscout.scans") {
+        queue = DispatchQueue(label: label, qos: .utility)
+    }
+
+    /// Starts `job` unless a scan is already running. Returns at once either way.
+    @discardableResult
+    public func start(_ job: @escaping @Sendable () -> Void) -> Bool {
+        lock.lock()
+        if busy { lock.unlock(); return false }
+        busy = true
+        lock.unlock()
+        queue.async { [self] in
+            job()
+            lock.lock(); busy = false; lock.unlock()
+        }
+        return true
     }
 }
 
-/// Adds a finding to the open list unless an equivalent one is already there.
+/// Adds a finding to the open list. A finding for the same file and rule replaces the open one
+/// when what it found changed, and counts as new, since a changed item is news.
 public enum FindingLog {
     public static func merge(_ finding: Finding, into findings: [Finding]) -> (findings: [Finding], isNew: Bool) {
-        let duplicate = findings.contains {
-            $0.evidence.path == finding.evidence.path && $0.evidence.ruleID == finding.evidence.ruleID
+        func sameItem(_ other: Finding) -> Bool {
+            other.evidence.path == finding.evidence.path && other.evidence.ruleID == finding.evidence.ruleID
         }
-        return duplicate ? (findings, false) : (findings + [finding], true)
+        guard let open = findings.first(where: sameItem) else { return (findings + [finding], true) }
+        let unchanged = open.evidence.sha256 == finding.evidence.sha256
+            && open.evidence.matchDetail == finding.evidence.matchDetail
+            && open.evidence.programIdentity == finding.evidence.programIdentity
+        if unchanged { return (findings, false) }
+        return (findings.filter { !sameItem($0) } + [finding], true)
     }
 }
 
@@ -64,19 +92,81 @@ public enum StartupCheck {
                                 programIdentity: (StartupItem, SignatureInfo?) -> String?,
                                 now: Date = Date()) -> Result {
         let diff = StartupDiff.between(old: baseline, new: scan.items)
+        let touched = Set((diff.added + diff.changed).map(\.plistPath))
         var findings: [Finding] = []
         for item in diff.added + diff.changed {
-            if allowStore.isAllowed(path: item.plistPath, sha256: item.plistSHA256) { continue }
             let info = item.program.map(signature)
-            findings.append(FindingBuilder.finding(forNewStartupItem: item, signature: info, now: now))
+            let identity = programIdentity(item, info)
+            if allowStore.isAllowed(path: item.plistPath, sha256: item.plistSHA256, programIdentity: identity) { continue }
+            var finding = FindingBuilder.finding(forNewStartupItem: item, signature: info, now: now)
+            finding.evidence.programIdentity = identity
+            findings.append(finding)
         }
-        return Result(findings: findings, logLines: scan.unreadable.map { "Couldn't read startup item \($0)" })
+        // An item whose plist is unchanged can still start running something else: the program
+        // it points at can be replaced in place. Allowed items are checked again for that.
+        for item in scan.items where !touched.contains(item.plistPath) {
+            guard let allowed = allowStore.entry(path: item.plistPath, sha256: item.plistSHA256) else { continue }
+            let info = item.program.map(signature)
+            let identity = programIdentity(item, info)
+            if allowed.programIdentity != nil && allowed.programIdentity == identity { continue }
+            if allowed.programIdentity == nil {
+                // Allowed before OpenScout kept the program, so it's shown once to be allowed again.
+                var finding = FindingBuilder.finding(forNewStartupItem: item, signature: info, now: now)
+                finding.evidence.programIdentity = identity
+                findings.append(finding)
+            } else {
+                findings.append(FindingBuilder.finding(forChangedProgram: item, signature: info,
+                                                       programIdentity: identity, now: now))
+            }
+        }
+        // A startup file OpenScout can't read can't be checked, which is itself worth a look.
+        findings += scan.unreadable.map { FindingBuilder.finding(forUnreadableStartupItem: $0, now: now) }
+        return Result(findings: findings, logLines: [])
     }
 }
 
-/// What Allow remembers about the program a startup item runs.
+/// What Allow remembers about the program a startup item runs, so a program swapped in behind
+/// an allowed item is flagged again. See docs/decisions/0006-allowed-startup-items.md.
 public enum StartupApproval {
+    /// A validly signed program is known by its developer and signing identifier, which stay the
+    /// same across that developer's signed updates. Anything else is known by its exact bytes.
     public static func programIdentity(item: StartupItem, signature: SignatureInfo?) -> String? {
-        nil
+        guard let program = item.program else { return nil }
+        if let info = signature, info.isSigned, let identifier = info.identifier {
+            if let team = info.teamID { return "team:\(team):\(identifier)" }
+            if let authority = info.authority { return "signer:\(authority):\(identifier)" }
+        }
+        guard let hash = try? Hashing.sha256(fileAt: URL(fileURLWithPath: program)) else {
+            return "unreadable:\(program)"
+        }
+        return "sha256:\(hash)"
+    }
+}
+
+/// What a tap on a finding's notification asks the helper to do.
+public enum NotificationCommand: Equatable, Sendable {
+    case quarantine(findingID: String)
+    case review(findingID: String?)
+    case nothing
+}
+
+public enum NotificationRouting {
+    public static let findingCategory = "OPENSCOUT_FINDING"
+    public static let quarantineAction = "QUARANTINE"
+    public static let reviewAction = "REVIEW"
+    /// UNNotificationDefaultActionIdentifier and UNNotificationDismissActionIdentifier.
+    public static let defaultAction = "com.apple.UNNotificationDefaultActionIdentifier"
+    public static let dismissAction = "com.apple.UNNotificationDismissActionIdentifier"
+
+    public static func command(actionIdentifier: String, userInfo: [AnyHashable: Any]) -> NotificationCommand {
+        let id = (userInfo["findingID"] as? String).flatMap { UUID(uuidString: $0) }?.uuidString
+        switch actionIdentifier {
+        case quarantineAction:
+            return id.map { .quarantine(findingID: $0) } ?? .nothing
+        case reviewAction, defaultAction:
+            return .review(findingID: id)
+        default:
+            return .nothing
+        }
     }
 }

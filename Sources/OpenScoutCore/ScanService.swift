@@ -65,7 +65,10 @@ public enum ScanTargets {
     /// True when `path` is one of `excluded` or inside one of them. A plain prefix test would
     /// also exclude a sibling such as `Caches2` next to `Caches`.
     public static func isExcluded(_ path: String, by excluded: [String]) -> Bool {
-        excluded.contains { path.hasPrefix($0) }
+        excluded.contains { root in
+            let trimmed = root.hasSuffix("/") ? String(root.dropLast()) : root
+            return path == trimmed || path.hasPrefix(trimmed + "/")
+        }
     }
 
     public static func isPartialDownload(_ path: String) -> Bool {

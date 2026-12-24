@@ -1,6 +1,7 @@
 import Foundation
 import OpenScoutCore
 import OpenScoutMac
+import UserNotifications
 
 /// The background helper. Watches, scans, quarantines and keeps definitions current.
 /// The app is only a window onto this process.
@@ -41,6 +42,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
 
     func start() {
         Notifier.registerCategories()
+        UNUserNotificationCenter.current().delegate = self
         definitions.recoverIfNeeded(source: "clamav")
         definitions.recoverIfNeeded(source: "yara")
         let startupDirs = StartupLocations.standard(home: Paths.home)
@@ -87,6 +89,9 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         }
         setPosture(posture.runAll())
         selfTestEngine()
+        // A program can be replaced behind an allowed startup item without any change to the
+        // folders the watcher sees, so those items are checked again on every tick.
+        watch.async { [weak self] in self?.checkStartupItems() }
     }
 
     /// Checks that clamscan runs and identifies itself. A stub that exits 0 without the
@@ -396,10 +401,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
 
     func startScan(kind: String, reply: @escaping (String?) -> Void) {
         guard let scanKind = ScanKind(rawValue: kind) else { return reply("Unknown scan kind") }
-        work.async { [weak self] in
-            guard let self else { return }
-            self.scans.start { [weak self] in self?.runScan(scanKind, userStarted: true) }
-        }
+        scans.start { [weak self] in self?.runScan(scanKind, userStarted: true) }
         reply(nil)
     }
 
@@ -448,7 +450,8 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         }
         do {
             try allowStore.allow(AllowEntry(path: finding.evidence.path, sha256: sha,
-                                            reason: "Allowed by you from \(finding.evidence.ruleID)"))
+                                            reason: "Allowed by you from \(finding.evidence.ruleID)",
+                                            programIdentity: finding.evidence.programIdentity))
             store.update {
                 $0.findings.removeAll { $0.id == id }
                 $0.activity.append(ActivityEntry(text: "Allowed \(URL(fileURLWithPath: finding.evidence.path).lastPathComponent)"))
@@ -543,5 +546,33 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
                 reply("Couldn't install the held definitions, so they were discarded: \(error)")
             }
         }
+    }
+}
+
+// MARK: Notifications
+
+extension HelperService: UNUserNotificationCenterDelegate {
+    /// The Quarantine and Review buttons on a finding's notification. Before 0.1.0-alpha.6 no
+    /// delegate was set, so neither button did anything.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let command = NotificationRouting.command(actionIdentifier: response.actionIdentifier,
+                                                  userInfo: response.notification.request.content.userInfo)
+        switch command {
+        case .quarantine(let id):
+            quarantine(findingID: id) { [weak self] problem in
+                if let problem { self?.store.log("Quarantine from a notification: \(problem)") }
+            }
+        case .review:
+            _ = ProcessCommandRunner().run("/usr/bin/open", ["-b", "com.jaredjordan.openscout"], timeout: 15)
+        case .nothing:
+            break
+        }
+        completionHandler()
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
     }
 }

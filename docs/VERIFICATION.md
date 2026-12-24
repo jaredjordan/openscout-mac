@@ -46,9 +46,12 @@ Test files come from `scripts/make-clamav-fixtures.py`: the EICAR test string, z
 
 ## Bug process
 
-Every bug found goes through the same steps: log it, write a test that fails because of it, fix it, push, watch the test pass in CI, then have a second reviewer check the fix against the bug record. Regression tests live in `tests/OpenScoutCoreTests/RegressionTests.swift` and `RealToolTests.swift`, named for what they check.
+Every bug found goes through the same steps: log it, write a test that fails because of it, fix it, push, watch the test pass in CI, then have a second reviewer check the fix against the bug record. Regression tests live in `tests/OpenScoutCoreTests/RegressionTests.swift`, `RoundTwoTests.swift`, `ConcurrencyTests.swift` and `RealToolTests.swift`, named for what they check. A bug that couldn't be shown failing first is marked as checked by reading only.
 
 ## Known gaps
 
-- ClamAV trims a single archive entry over its file-size limit and scans only the start of it, with no alert. OpenScout can't see that this happened. This is upstream ClamAV behavior.
-- Anything in the UI, notifications, launchd and the signed helper is checked only by the smoke test.
+- ClamAV trims a single archive entry over its file-size limit and scans only the start of it, with no alert. OpenScout reads zip directories to list such archives as too large to scan, but a zip whose directory understates a size, or a large zip inside another archive, still gets past. The real fix is upstream.
+- Allowing a startup item remembers only the program launchd starts, not a script it's given. See decision 0006.
+- Startup items that name their program with BundleProgram aren't resolved.
+- Signature checks use codesign without --strict, so changes limited to extended attributes aren't caught.
+- Anything in the UI, notifications, launchd and the signed helper is checked only by the smoke test. That includes pressing a notification's Quarantine button and pausing a full scan during a definitions update.

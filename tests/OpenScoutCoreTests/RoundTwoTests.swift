@@ -30,6 +30,7 @@ final class RoundTwoTests: XCTestCase {
         XCTAssertTrue(message.status.contains("not installed"), message.status)
         XCTAssertFalse(message.status.lowercased().contains("held"), "nothing is held, so there's nothing to review")
         XCTAssertFalse(message.log.lowercased().contains("held"), message.log)
+        XCTAssertTrue(message.status.contains("current definitions stay in use"), message.status)
     }
 
     // MARK: OS-BUG-010
@@ -197,15 +198,46 @@ final class RoundTwoTests: XCTestCase {
         XCTAssertTrue(result.findings.isEmpty, "allowing it once is enough")
     }
 
-    func testAnInconclusiveCheckDoesNotFlagAnAllowedItem() throws {
+    private func recheck(_ store: AllowStore, info: SignatureInfo, identity: String) -> [Finding] {
+        StartupCheck.evaluate(
+            scan: StartupScanResult(items: [item()], unreadable: []), baseline: [item()], allowStore: store,
+            signature: { _ in info }, programIdentity: { _, _ in identity }).findings
+    }
+
+    func testAMissingProgramIsCheckedAgainLater() throws {
+        let store = try allowStore(programIdentity: "team:ABCDE12345:com.example.agent")
+        let missing = recheck(store, info: SignatureInfo(isSigned: false), identity: "unreadable:/nonexistent/agent")
+        XCTAssertTrue(missing.isEmpty, "a program that isn't there can't be running")
+    }
+
+    func testAProgramThatIsThereButUnreadableIsFlagged() throws {
+        let store = try allowStore(programIdentity: "team:ABCDE12345:com.example.agent")
+        let present = try makeTempDir().appendingPathComponent("agent")
+        try Data("x".utf8).write(to: present)
+        let findings = recheck(store, info: SignatureInfo(isSigned: false), identity: "unreadable:\(present.path)")
+        XCTAssertEqual(findings.map(\.evidence.ruleID), ["OS-STARTUP-0005"],
+                       "launchd can still run a program OpenScout can't read")
+    }
+
+    func testATimedOutCheckIsShownAsUnverifiedNotAsASwap() throws {
         let store = try allowStore(programIdentity: "team:ABCDE12345:com.example.agent")
         let timedOut = SignatureInfo(isSigned: false, problem: SignatureInfo.timedOutProblem)
-        for (info, identity) in [(timedOut, "sha256:abc"), (SignatureInfo(isSigned: false), "unreadable:/x")] {
-            let result = StartupCheck.evaluate(
-                scan: StartupScanResult(items: [item()], unreadable: []), baseline: [item()], allowStore: store,
-                signature: { _ in info }, programIdentity: { _, _ in identity })
-            XCTAssertTrue(result.findings.isEmpty, "\(identity): a check that didn't finish isn't a swap")
-        }
+        let findings = recheck(store, info: timedOut, identity: "sha256:abc")
+        XCTAssertEqual(findings.count, 1, "a check that never finishes can't hide the item")
+        XCTAssertEqual(findings.first?.title, "Startup item OpenScout couldn't verify")
+        XCTAssertFalse(findings.first?.summary.contains("isn't validly signed") ?? true)
+        XCTAssertFalse(findings.first?.recommendation.contains("Quarantine") ?? true)
+    }
+
+    func testADifferentUnreadableFileAtTheSamePathIsFlaggedAgain() throws {
+        let dir = try makeTempDir()
+        let path = dir.appendingPathComponent("odd.plist").path
+        try Data("a".utf8).write(to: URL(fileURLWithPath: path))
+        let first = StartupApproval.unreadableToken(path: path)
+        try Data("bb".utf8).write(to: URL(fileURLWithPath: path))
+        XCTAssertNotEqual(first, StartupApproval.unreadableToken(path: path))
+        let gone = dir.appendingPathComponent("gone.plist").path
+        XCTAssertTrue(StartupApproval.unreadableToken(path: gone).hasPrefix("unreadable:"))
     }
 
     func testAnItemWithNoProgramCanBeAllowed() {

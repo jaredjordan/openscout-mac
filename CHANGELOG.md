@@ -11,8 +11,9 @@ Second round of verification testing. Every fix has a test that failed before it
 ### Fixed
 - A startup item you allowed is flagged again if the program it runs changes. A signed update from the same developer isn't. Items allowed before this version are shown once more to be allowed again. See docs/decisions/0006-allowed-startup-items.md (proposed).
 - A finding whose file changed while it was open now replaces the old one and is shown as new.
-- A startup file OpenScout can't read is now listed as a finding instead of only written to the log. It can be allowed like any other finding.
+- A startup file OpenScout can't read is now listed as a finding instead of only written to the log. It can be allowed like any other finding, and a different file in its place is flagged again.
 - A zip holding a file too large for ClamAV to scan fully is now listed as too large to scan, not as clean, also when other data comes before the zip. A zip whose own directory understates a file's size, or a large zip inside another archive, still isn't caught.
+- An allowed startup item whose program can't be read, or whose signature check doesn't finish, is now listed instead of skipped. A program that's missing for a moment, as during an update, is checked again later.
 - The Quarantine and Review buttons on a finding's notification now work. Quarantine from a notification needs the Mac unlocked.
 - Scans run on their own queue, so a long or paused full scan no longer holds up definitions updates. Only one scan runs at a time. Starting a scan while one is running now says so instead of doing nothing.
 - VoiceOver now says when a scan is paused.

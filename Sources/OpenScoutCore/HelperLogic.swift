@@ -109,11 +109,12 @@ public enum StartupCheck {
             let info = item.program.map(signature)
             let identity = programIdentity(item, info)
             if allowed.programIdentity != nil && allowed.programIdentity == identity { continue }
-            // A check that didn't finish, or a program that's missing for a moment (for example
-            // mid-update), says nothing about a swap. It's checked again on the next tick.
-            if StartupApproval.isInconclusive(identity: identity, signature: info) { continue }
-            if allowed.programIdentity == nil {
-                // Allowed before OpenScout kept the program, so it's shown once to be allowed again.
+            // A program that's missing (for example mid-update) can't be running, so there's
+            // nothing to flag yet. It's checked again on the next tick.
+            if StartupApproval.programIsMissing(identity: identity) { continue }
+            if info?.problem == SignatureInfo.timedOutProblem || allowed.programIdentity == nil {
+                // A check that didn't finish is shown as one OpenScout couldn't verify, not as a
+                // swap. An entry from before OpenScout kept the program is shown once to allow again.
                 var finding = FindingBuilder.finding(forNewStartupItem: item, signature: info, now: now)
                 finding.evidence.programIdentity = identity
                 findings.append(finding)
@@ -150,15 +151,22 @@ public enum StartupApproval {
         return "sha256:\(hash)"
     }
 
-    static func isInconclusive(identity: String?, signature: SignatureInfo?) -> Bool {
-        identity == nil || identity?.hasPrefix("unreadable:") == true
-            || signature?.problem == SignatureInfo.timedOutProblem
+    /// True only when the program isn't there at all. A program that's there but can't be read
+    /// is treated as changed, since launchd may still run it.
+    static func programIsMissing(identity: String?) -> Bool {
+        guard let identity, identity.hasPrefix("unreadable:") else { return false }
+        return !FileManager.default.fileExists(atPath: String(identity.dropFirst("unreadable:".count)))
     }
 
     /// What Allow remembers about a startup file OpenScout can't parse: its bytes when it can
-    /// read them, or a fixed marker when it can't read the file at all.
+    /// read them, or its size and modified time when it can't read the file at all, so a
+    /// different unreadable file at the same path is flagged again.
     public static func unreadableToken(path: String) -> String {
-        (try? Hashing.sha256(fileAt: URL(fileURLWithPath: path))) ?? "unreadable"
+        if let hash = try? Hashing.sha256(fileAt: URL(fileURLWithPath: path)) { return hash }
+        let attributes = try? FileManager.default.attributesOfItem(atPath: path)
+        let size = (attributes?[.size] as? NSNumber)?.int64Value ?? -1
+        let modified = (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? -1
+        return "unreadable:\(size):\(Int64(modified * 1000))"
     }
 }
 

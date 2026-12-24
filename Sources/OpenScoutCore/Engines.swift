@@ -451,13 +451,17 @@ public enum FindingBuilder {
             : unsigned ? "Unsigned startup item" : "New startup item"
         var summary = "\(item.label) will run \(item.program ?? "a program") "
         summary += item.runAtLoad || item.keepAlive ? "every time you log in." : "when launchd starts it."
-        if unsigned { summary += signature?.problem.map { " It isn't validly signed: \($0)." } ?? " Nobody signed it." }
+        if timedOut {
+            summary += " The signature check didn't finish in time, so OpenScout can't confirm who made it."
+        } else if unsigned {
+            summary += signature?.problem.map { " It isn't validly signed: \($0)." } ?? " Nobody signed it."
+        }
         if suspicious { summary += " It runs from a temporary or hidden folder." }
         let ruleID = unsigned ? "OS-STARTUP-0004" : (suspicious ? "OS-STARTUP-0002" : "OS-STARTUP-0001")
         return Finding(
             title: title,
             summary: summary,
-            recommendation: severity >= .medium ? "Recommended: Quarantine. You can undo this."
+            recommendation: severity >= .medium && !timedOut ? "Recommended: Quarantine. You can undo this."
                                                 : "Recommended: Review it. Allow it if you installed it.",
             severity: severity,
             evidence: Evidence(path: item.plistPath, sha256: item.plistSHA256, engine: .startupWatcher,

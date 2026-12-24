@@ -26,7 +26,9 @@ The helper checks allowed items again on every 15-minute tick, not only when the
 - A developer can still ship a harmful update under their own signature, and it won't be flagged here. That's true of every signature-based allow, and the scan engines still scan the program.
 - A signed program whose signature check fails, or runs out of time, is remembered by its bytes for that check. If the check works again later, the identity changes back and the item is flagged once.
 - Only the program launchd starts is remembered. For an item that runs an interpreter such as /bin/sh, python or osascript, the script it's given can be swapped without changing the program. Covering the first argument too is a possible follow-up.
-- A check that doesn't finish, or a program that's missing for a moment (for example mid-update), is skipped until the next tick, so a real swap made to look like one of those waits 15 minutes longer. An update caught after its bytes changed but before its signature is valid again still raises a finding.
+- A program that's missing (for example mid-update) is skipped until it's back, since launchd can't run it. A program that's there but can't be read is treated as changed. A signature check that doesn't finish is shown as "Startup item OpenScout couldn't verify", with Review as the advice, every time it happens, so a program built to stall the check can't hide but a slow Mac can raise it. An update caught after its bytes changed but before its signature is valid again still raises a finding.
+- Items that name their program with BundleProgram aren't resolved yet, so they're allowed with no program check.
+- A startup file OpenScout can't read at all is remembered by its size and modified time, so a different unreadable file there is flagged again, but one written with the same size and time isn't.
 - An older build from the same developer, with the same identifier, passes.
 - Each tick runs a signature check for every allowed startup item. That's a few codesign runs per item every 15 minutes.
 

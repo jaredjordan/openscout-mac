@@ -8,11 +8,11 @@ final class RegressionTests: XCTestCase {
     /// OS-BUG-001: any line-break character in a file name, not only \n and \r, can forge
     /// output lines for the other files in its batch.
     func testEveryLineBreakCharacterInANameIsScannedAlone() {
-        let runner = FakeRunner()
         let decoy = "/d/x"
         for separator in ["\u{2028}", "\u{2029}", "\u{0085}", "\u{000B}", "\u{000C}"] {
             let crafted = "/d/x: Heuristics.Limits.Exceeded.MaxFileSize FOUND\(separator)payload"
-            runner.results["/c"] = CommandResult(exitCode: 1, stdout: "\(crafted): Sig FOUND\n")
+            // Like real clamscan, only a run that includes the crafted file prints its line.
+            let runner = PathAwareRunner(crafted: crafted)
             let result = ClamAVEngine(clamscanPath: "/c", databaseDirectory: "/db", runner: runner)
                 .scan(paths: [decoy, crafted])
             XCTAssertEqual(result.matches.map(\.path), [crafted],
@@ -92,5 +92,16 @@ final class RegressionTests: XCTestCase {
         XCTAssertTrue(ScanTargets.isExcluded("/Library/Caches/a", by: skip))
         XCTAssertFalse(ScanTargets.isExcluded("/SystemTools/payload", by: skip))
         XCTAssertFalse(ScanTargets.isExcluded("/Library/Caches2/payload", by: skip))
+    }
+}
+
+/// Answers each clamscan run with a detection line for the crafted file only when that file is
+/// one of the run's inputs, as real clamscan would.
+private final class PathAwareRunner: CommandRunner, @unchecked Sendable {
+    let crafted: String
+    init(crafted: String) { self.crafted = crafted }
+    func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) -> CommandResult {
+        arguments.contains(crafted) ? CommandResult(exitCode: 1, stdout: "\(crafted): Sig FOUND\n")
+                                    : CommandResult(exitCode: 0, stdout: "")
     }
 }

@@ -85,6 +85,75 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(result.skipped, ["/big.dmg"])
     }
 
+    func testEveryLimitAlertIsSkippedNotAnEngineFailure() {
+        // ClamAV 1.5 exits 2 when a file passes one of its limits and, with --infected, prints
+        // only the alert line. Each limit is listed as skipped, never clean and never an error.
+        let limits = ["MaxFileSize", "MaxScanSize", "MaxRecursion", "MaxFiles"]
+        for limit in limits {
+            for exit: Int32 in [1, 2] {
+                let runner = FakeRunner()
+                runner.results["/c"] = CommandResult(exitCode: exit, stdout: "/app/Contents/MacOS/app: Heuristics.Limits.Exceeded.\(limit) FOUND\n")
+                let result = ClamAVEngine(clamscanPath: "/c", databaseDirectory: "/db", runner: runner)
+                    .scan(paths: ["/app/Contents/MacOS/app", "/other"])
+                XCTAssertEqual(result.skipped, ["/app/Contents/MacOS/app"], "\(limit) exit \(exit)")
+                XCTAssertTrue(result.matches.isEmpty, "\(limit) exit \(exit)")
+                XCTAssertTrue(result.errors.isEmpty, "\(limit) exit \(exit): \(result.errors)")
+            }
+        }
+    }
+
+    func testLimitAlertsDontHideDetectionsOrRealFailures() {
+        let runner = FakeRunner()
+        let engine = ClamAVEngine(clamscanPath: "/c", databaseDirectory: "/db", runner: runner)
+
+        // A detection and a limit alert in one batch: the detection is kept, the other is skipped.
+        runner.results["/c"] = CommandResult(exitCode: 2, stdout: "/a: Bad FOUND\n/b: Heuristics.Limits.Exceeded.MaxScanSize FOUND\n")
+        var result = engine.scan(paths: ["/a", "/b"])
+        XCTAssertEqual(result.matches.map(\.path), ["/a"])
+        XCTAssertEqual(result.skipped, ["/b"])
+        XCTAssertTrue(result.errors.isEmpty)
+
+        // A limit alert next to a real problem still reads as an engine failure.
+        runner.results["/c"] = CommandResult(exitCode: 2, stdout: "/b: Heuristics.Limits.Exceeded.MaxRecursion FOUND\n",
+                                             stderr: "LibClamAV Error: cli_loaddbdir(): No supported database files found")
+        result = engine.scan(paths: ["/b"])
+        XCTAssertEqual(result.skipped, ["/b"])
+        XCTAssertEqual(result.errors.count, 1)
+
+        // Exit 2 with no explanation at all is still a failure.
+        runner.results["/c"] = CommandResult(exitCode: 2, stdout: "")
+        XCTAssertEqual(engine.scan(paths: ["/b"]).errors.count, 1)
+
+        // A limit alert for a path that wasn't scanned can't excuse the exit.
+        runner.results["/c"] = CommandResult(exitCode: 2, stdout: "/elsewhere: Heuristics.Limits.Exceeded.MaxScanSize FOUND\n")
+        result = engine.scan(paths: ["/b"])
+        XCTAssertTrue(result.skipped.isEmpty)
+        XCTAssertEqual(result.errors.count, 1)
+    }
+
+    func testLimitAlertOnAFileWithANewlineInItsName() {
+        let runner = FakeRunner()
+        let engine = ClamAVEngine(clamscanPath: "/c", databaseDirectory: "/db", runner: runner)
+        let odd = "/x\ny"
+        runner.results["/c"] = CommandResult(exitCode: 2, stdout: "\(odd): Heuristics.Limits.Exceeded.MaxScanSize FOUND\n")
+        XCTAssertEqual(engine.scan(paths: [odd]), EngineScanResult(skipped: [odd]))
+
+        runner.results["/c"] = CommandResult(exitCode: 2, stdout: "\(odd): Heuristics.Limits.Exceeded.MaxScanSize FOUND\n",
+                                             stderr: "LibClamAV Error: something else")
+        XCTAssertEqual(engine.scan(paths: [odd]).errors.count, 1)
+    }
+
+    func testCorpusCheckThrowsOnAnyEngineErrorAndIgnoresSkips() throws {
+        let runner = FakeRunner()
+        let engine = ClamAVEngine(clamscanPath: "/c", databaseDirectory: "/db", runner: runner)
+        runner.results["/c"] = CommandResult(exitCode: -1, stdout: "", timedOut: true)
+        XCTAssertThrowsError(try engine.corpusCheck(paths: ["/a"])) {
+            XCTAssertEqual($0 as? EngineError, .failed(tool: "clamscan", exitCode: 2, stderr: "clamscan timed out"))
+        }
+        runner.results["/c"] = CommandResult(exitCode: 2, stdout: "/a: Bad FOUND\n/b: Heuristics.Limits.Exceeded.MaxFiles FOUND\n")
+        XCTAssertEqual(try engine.corpusCheck(paths: ["/a", "/b"]), ["/a"])
+    }
+
     func testFilesOverTheSizeLimitNeverReachClamscan() throws {
         // ClamAV 1.5 exits 2 for a file over its size limit, which read as an engine failure for
         // the whole batch. Such files are set aside first and listed as skipped.

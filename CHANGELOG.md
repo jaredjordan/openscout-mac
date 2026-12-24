@@ -18,6 +18,8 @@ Fixes found in the Mac smoke test.
 - One app over 512 MB no longer blocks every definitions update or marks a scan as failed. ClamAV 1.5 reports a file over its size limit as an error. OpenScout now sets those files aside before scanning and lists them as too large to scan fully.
 - A definitions check that finds nothing new no longer repeats the test. It used to test and reinstall the same definitions every four hours.
 - When the test fails, Recent Activity says so in plain words instead of showing an internal error.
+- A file past ClamAV's scan-size, recursion or file-count limit no longer fails the whole scan or blocks a definitions update. Like files over the size limit, it's listed as too large to scan fully, never as clean.
+- When the test of a new definitions set fails or runs out of time, the untested copy is removed and the definitions in use stay as they were. A new test covers this from the scan through to the install.
 
 ## [0.1.0-alpha.2] - 2026-11-27
 

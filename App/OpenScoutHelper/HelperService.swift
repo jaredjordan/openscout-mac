@@ -324,13 +324,9 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
                 // Unreadable files are already split out as skipped, so any error left means the
                 // candidate set itself is broken (for example a malformed database) or the test
                 // didn't finish. Never install it.
-                let check = ClamAVEngine(clamscanPath: clamscan, databaseDirectory: staged.path,
-                                         timeout: DefinitionCorpus.scanTimeout)
-                    .scan(paths: corpus)
-                if !check.errors.isEmpty {
-                    throw EngineError.failed(tool: "clamscan", exitCode: 2, stderr: check.errors.joined(separator: "; "))
-                }
-                return Set(check.matches.map(\.path))
+                try ClamAVEngine(clamscanPath: clamscan, databaseDirectory: staged.path,
+                                 timeout: DefinitionCorpus.scanTimeout)
+                    .corpusCheck(paths: corpus)
             }
             store.update {
                 $0.lastDefinitionsUpdate = Date()

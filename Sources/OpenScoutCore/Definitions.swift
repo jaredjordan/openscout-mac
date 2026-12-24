@@ -68,29 +68,35 @@ public final class DefinitionStore: @unchecked Sendable {
         try? fileManager.removeItem(at: staging)
         try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
 
-        // Step 1: verify every file against the manifest before anything is used.
-        let present = Set(try fileManager.contentsOfDirectory(atPath: downloaded.path))
-        for name in present where manifest.files[name] == nil {
-            throw DefinitionError.unexpectedFile(name)
-        }
-        for (name, expected) in manifest.files.sorted(by: { $0.key < $1.key }) {
-            guard Self.isSafeFileName(name) else { throw DefinitionError.invalidFileName(name) }
-            let source = downloaded.appendingPathComponent(name)
-            guard fileManager.fileExists(atPath: source.path) else { throw DefinitionError.missingFile(name) }
-            let actual = try Hashing.sha256(fileAt: source)
-            guard actual == expected.lowercased() else {
-                throw DefinitionError.hashMismatch(file: name, expected: expected, actual: actual)
+        // Steps 1 and 2 run on the staged copy only. If either fails, a corpus test that errors or
+        // times out included, the staged copy is removed and the current set is left as it was.
+        do {
+            // Step 1: verify every file against the manifest before anything is used.
+            let present = Set(try fileManager.contentsOfDirectory(atPath: downloaded.path))
+            for name in present where manifest.files[name] == nil {
+                throw DefinitionError.unexpectedFile(name)
             }
-            try fileManager.copyItem(at: source, to: staging.appendingPathComponent(name))
-        }
-        try JSONEncoder.openScout.encode(manifest)
-            .write(to: staging.appendingPathComponent("manifest.json"), options: .atomic)
+            for (name, expected) in manifest.files.sorted(by: { $0.key < $1.key }) {
+                guard Self.isSafeFileName(name) else { throw DefinitionError.invalidFileName(name) }
+                let source = downloaded.appendingPathComponent(name)
+                guard fileManager.fileExists(atPath: source.path) else { throw DefinitionError.missingFile(name) }
+                let actual = try Hashing.sha256(fileAt: source)
+                guard actual == expected.lowercased() else {
+                    throw DefinitionError.hashMismatch(file: name, expected: expected, actual: actual)
+                }
+                try fileManager.copyItem(at: source, to: staging.appendingPathComponent(name))
+            }
+            try JSONEncoder.openScout.encode(manifest)
+                .write(to: staging.appendingPathComponent("manifest.json"), options: .atomic)
 
-        // Step 2: a new set that flags something the current one didn't is held for a person.
-        let newlyFlagged = try corpusCheck(staging).subtracting(currentlyFlagged)
-        guard newlyFlagged.isEmpty else {
+            // Step 2: a new set that flags something the current one didn't is held for a person.
+            let newlyFlagged = try corpusCheck(staging).subtracting(currentlyFlagged)
+            guard newlyFlagged.isEmpty else {
+                throw DefinitionError.corpusCheckFailed(newlyFlagged: newlyFlagged.sorted())
+            }
+        } catch {
             try? fileManager.removeItem(at: staging)
-            throw DefinitionError.corpusCheckFailed(newlyFlagged: newlyFlagged.sorted())
+            throw error
         }
 
         // Steps 3 and 4: swap by rename and keep the old set.

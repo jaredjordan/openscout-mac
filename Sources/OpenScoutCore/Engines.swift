@@ -146,10 +146,15 @@ public struct ClamAVEngine: ScanEngine {
         default:
             // Files that vanished or can't be read are routine in Downloads and home folders.
             // They're listed as skipped. Anything else is a real engine failure.
+            // ClamAV 1.5 also exits 2 when a file passes one of its limits (file size, scan size,
+            // recursion, file count), and with --infected prints only the alert line. Those files
+            // are already listed as skipped above, so an exit 2 explained by them alone isn't an
+            // engine failure. Any other problem line still is.
+            let limitAlerts = out.skipped
             let (unreadable, other) = Self.classifyProblems(result.stdout + "\n" + result.stderr,
                                                             inputs: inputs, recursive: recursive)
             out.skipped += unreadable
-            if !other.isEmpty || unreadable.isEmpty {
+            if !other.isEmpty || (unreadable.isEmpty && limitAlerts.isEmpty) {
                 out.errors.append("clamscan exited \(result.exitCode): \(other.joined(separator: "; ").prefix(300))")
             }
         }
@@ -165,17 +170,38 @@ public struct ClamAVEngine: ScanEngine {
             return EngineScanResult()
         case 1:
             // One input, so any detection belongs to it. The signature is on the last FOUND line.
-            let last = result.stdout.split(whereSeparator: \.isNewline).last { $0.hasSuffix(" FOUND") }
-            let signature = last.flatMap { line -> String? in
-                guard let colon = line.range(of: ": ", options: .backwards) else { return nil }
-                return String(line[colon.upperBound...].dropLast(" FOUND".count))
-            } ?? "Unknown"
+            let signature = Self.lastSignature(result.stdout) ?? "Unknown"
             if signature.hasPrefix(Self.limitsPrefix) { return EngineScanResult(skipped: [path]) }
             return EngineScanResult(matches: [EngineMatch(engine: .clamAV, path: path, ruleID: signature,
                                                           detail: "ClamAV signature \(signature)")])
         default:
+            // Exit 2 with nothing but a limit alert means the file passed a ClamAV limit.
+            if result.stderr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               let signature = Self.lastSignature(result.stdout), signature.hasPrefix(Self.limitsPrefix) {
+                return EngineScanResult(skipped: [path])
+            }
             return EngineScanResult(errors: ["clamscan exited \(result.exitCode) on a file with a newline in its name"])
         }
+    }
+
+    /// The signature on the last FOUND line of clamscan's output, if there is one.
+    static func lastSignature(_ output: String) -> String? {
+        let last = output.split(whereSeparator: \.isNewline).last { $0.hasSuffix(" FOUND") }
+        return last.flatMap { line -> String? in
+            guard let colon = line.range(of: ": ", options: .backwards) else { return nil }
+            return String(line[colon.upperBound...].dropLast(" FOUND".count))
+        }
+    }
+
+    /// Scans the definitions test set with this engine's database and returns the paths it flags.
+    /// Any engine error, a timeout included, throws, so a set whose test didn't finish is never
+    /// installed. Files ClamAV skips by design (size or other limits, unreadable) don't count.
+    public func corpusCheck(paths: [String]) throws -> Set<String> {
+        let check = scan(paths: paths)
+        if !check.errors.isEmpty {
+            throw EngineError.failed(tool: "clamscan", exitCode: 2, stderr: check.errors.joined(separator: "; "))
+        }
+        return Set(check.matches.map(\.path))
     }
 
     static let unreadableMarkers = ["Access denied", "Permission denied", "No such file or directory",

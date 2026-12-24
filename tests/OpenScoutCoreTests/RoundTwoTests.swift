@@ -198,6 +198,24 @@ final class RoundTwoTests: XCTestCase {
 
     // MARK: Signature concerns from round 1
 
+    // MARK: OS-BUG-016
+
+    func testSignatureVerificationDoesNotRejectFinderMetadata() {
+        let runner = FakeRunner()
+        runner.results["/usr/bin/codesign"] = CommandResult(exitCode: 0, stdout: "", stderr: """
+            Identifier=com.google.Chrome
+            Authority=Developer ID Application: Google LLC (EQHXZ8M8AV)
+            TeamIdentifier=EQHXZ8M8AV
+            """)
+        runner.results["/usr/sbin/spctl"] = CommandResult(exitCode: 0, stdout: "", stderr: "accepted\nsource=Notarized Developer ID")
+        let info = SignatureChecker(runner: runner).check(path: "/Applications/Google Chrome.app")
+        XCTAssertTrue(info.isSigned)
+        let verify = runner.calls.first { $0.1.first == "--verify" }
+        XCTAssertNotNil(verify)
+        XCTAssertFalse(verify?.1.contains("--strict") == true,
+                       "--strict fails validly signed apps over a Finder attribute on a folder")
+    }
+
     func testASignatureCheckThatTimesOutIsNotReportedAsTampering() {
         let runner = CodesignRunner()
         let info = SignatureChecker(runner: runner).check(path: "/Applications/Example.app")

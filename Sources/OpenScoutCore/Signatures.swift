@@ -44,7 +44,11 @@ public struct SignatureChecker: Sendable {
         var info = Self.parseCodesign(exitCode: sign.exitCode, output: sign.stderr + sign.stdout)
         // -dv only displays a signature. --verify checks it against the file's bytes.
         if info.isSigned {
-            let verify = runner.run(codesignPath, ["--verify", "--strict", "--", path], timeout: 60)
+            // Not --strict: it also rejects Finder metadata such as com.apple.FinderInfo on a
+            // folder inside the bundle, which isn't code and which Finder adds on its own. Chrome
+            // and Edge on GitHub's Mac machines fail --strict for that alone (OS-BUG-016). Plain
+            // --verify still checks every sealed file's bytes against the signature.
+            let verify = runner.run(codesignPath, ["--verify", "--", path], timeout: 60)
             if verify.timedOut {
                 // A slow check says nothing about the bytes, so it isn't reported as tampering.
                 info = SignatureInfo(isSigned: false, authority: info.authority, teamID: info.teamID,

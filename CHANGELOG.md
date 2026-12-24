@@ -20,6 +20,7 @@ Second round of verification testing. Every fix has a test that failed before it
 - The message for a discarded definitions update no longer says it's held for review.
 - The scan status shared between the helper's queues is now locked.
 - The scan skip list matches whole folder names again.
+- Validly signed apps such as Chrome and Edge no longer read as tampered when Finder has tagged a folder inside them. The signature check introduced in 0.1.0-alpha.5 was stricter than Gatekeeper.
 - A signature check that runs out of time no longer reads as a file whose bytes don't match its signature.
 - Folder scans now check every file inside the folder the same way single files are checked.
 

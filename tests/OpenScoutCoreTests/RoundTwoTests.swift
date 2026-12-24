@@ -175,6 +175,14 @@ final class RoundTwoTests: XCTestCase {
         try writeZip(at: big, entryName: "inner.bin", uncompressedSize: 600_000_000)
         try (Data(repeating: 0x41, count: 15) + Data(contentsOf: big)).write(to: padded)
         XCTAssertTrue(ArchiveInspector.hasEntry(atPath: padded.path, largerThan: 512 * 1024 * 1024))
+        // A record between the directory and its end record (a zip64 locator is 20 bytes) moves
+        // the directory away from the end record, so the offset the zip records is used.
+        var located = try Data(contentsOf: big)
+        located.insert(contentsOf: [0x50, 0x4B, 0x06, 0x07] + [UInt8](repeating: 0, count: 16),
+                       at: located.count - 22)
+        let withLocator = zip.deletingLastPathComponent().appendingPathComponent("locator.zip")
+        try located.write(to: withLocator)
+        XCTAssertTrue(ArchiveInspector.hasEntry(atPath: withLocator.path, largerThan: 512 * 1024 * 1024))
         let notZip = zip.deletingLastPathComponent().appendingPathComponent("plain.txt")
         try Data("PK but not a zip".utf8).write(to: notZip)
         XCTAssertFalse(ArchiveInspector.hasEntry(atPath: notZip.path, largerThan: 0))

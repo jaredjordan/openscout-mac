@@ -60,6 +60,29 @@ jobs:
           test -f "$app/Contents/Resources/CHANGELOG.md"
           plutil -lint "$app/Contents/Library/LaunchAgents/com.jaredjordan.openscout.helper.plist"
 
+  real-tools:
+    name: Real ClamAV and codesign (macOS)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ClamAV
+        run: brew install clamav && clamscan --version
+      - name: Build harmless test files
+        run: python3 -I scripts/make-clamav-fixtures.py "$RUNNER_TEMP/clamav-fixtures"
+      - name: Record what clamscan prints for each test file
+        run: bash scripts/clamav-probe.sh "$RUNNER_TEMP/clamav-fixtures" | tee "$RUNNER_TEMP/clamav-probe.txt"
+      - name: Engine tests against real ClamAV and codesign
+        env:
+          OPENSCOUT_CLAMAV_FIXTURES: ${{ runner.temp }}/clamav-fixtures
+        run: OPENSCOUT_CLAMSCAN="$(command -v clamscan)" swift test --filter RealToolTests
+      - name: Keep the clamscan record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clamav-probe
+          path: ${{ runner.temp }}/clamav-probe.txt
+
   changelog:
     name: Every code change is in the public log
     runs-on: ubuntu-latest

@@ -50,7 +50,7 @@ Every bug found goes through the same steps: log it, write a test that fails bec
 
 ## Known gaps
 
-- ClamAV trims a single archive entry over its file-size limit and scans only the start of it, with no alert. OpenScout reads zip directories to list such archives as too large to scan, but a zip whose directory understates a size, or a large zip inside another archive, still gets past. The real fix is upstream.
+- ClamAV trims a single archive entry over its file-size limit and scans only the start of it, with no alert. OpenScout reads zip directories to list such archives as too large to scan, but a zip whose directory understates a size, a large zip inside another archive, a zip with both data in front and a zip64 locator, or a fake end record hidden in a zip comment still gets past. The real fix is upstream.
 - Allowing a startup item remembers only the program launchd starts, not a script it's given. See decision 0006.
 - Startup items that name their program with BundleProgram aren't resolved.
 - Signature checks use codesign without --strict, so changes limited to extended attributes aren't caught.

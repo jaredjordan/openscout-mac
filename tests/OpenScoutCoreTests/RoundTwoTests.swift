@@ -190,6 +190,10 @@ final class RoundTwoTests: XCTestCase {
         let withComment = zip.deletingLastPathComponent().appendingPathComponent("comment.zip")
         try commented.write(to: withComment)
         XCTAssertTrue(ArchiveInspector.hasEntry(atPath: withComment.path, largerThan: 512 * 1024 * 1024))
+        // Nor do a name that isn't a zip's and data in front hide one with a comment.
+        let disguised = zip.deletingLastPathComponent().appendingPathComponent("notes.txt")
+        try (Data(repeating: 0x41, count: 15) + commented).write(to: disguised)
+        XCTAssertTrue(ArchiveInspector.hasEntry(atPath: disguised.path, largerThan: 512 * 1024 * 1024))
         let notZip = zip.deletingLastPathComponent().appendingPathComponent("plain.txt")
         try Data("PK but not a zip".utf8).write(to: notZip)
         XCTAssertFalse(ArchiveInspector.hasEntry(atPath: notZip.path, largerThan: 0))

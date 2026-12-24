@@ -38,10 +38,14 @@ public struct Evidence: Codable, Equatable, Sendable {
     public var signer: String?
     public var teamID: String?
     public var notarized: Bool?
+    /// For a startup item, the program it runs (see StartupApproval).
+    public var programIdentity: String?
 
     public init(path: String, sha256: String? = nil, engine: Engine, ruleID: String,
                 matchDetail: String? = nil, definitionsVersion: String? = nil,
-                signer: String? = nil, teamID: String? = nil, notarized: Bool? = nil) {
+                signer: String? = nil, teamID: String? = nil, notarized: Bool? = nil,
+                programIdentity: String? = nil) {
+        self.programIdentity = programIdentity
         self.path = path
         self.sha256 = sha256
         self.engine = engine

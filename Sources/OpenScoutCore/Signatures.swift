@@ -9,9 +9,12 @@ public struct SignatureInfo: Codable, Equatable, Sendable {
     /// Why a program that carries a signature still doesn't count as signed: an ad-hoc signature
     /// with no developer identity, or bytes that no longer match the signature.
     public var problem: String?
+    /// The signing identifier, such as com.google.Chrome. Stays the same across signed updates.
+    public var identifier: String?
 
     public init(isSigned: Bool, authority: String? = nil, teamID: String? = nil, notarized: Bool? = nil,
-                problem: String? = nil) {
+                problem: String? = nil, identifier: String? = nil) {
+        self.identifier = identifier
         self.isSigned = isSigned
         self.authority = authority
         self.teamID = teamID

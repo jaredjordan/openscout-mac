@@ -76,6 +76,9 @@ jobs:
         env:
           OPENSCOUT_CLAMAV_FIXTURES: ${{ runner.temp }}/clamav-fixtures
         run: OPENSCOUT_CLAMSCAN="$(command -v clamscan)" swift test --filter RealToolTests
+      - name: Thread-safety tests with the thread sanitizer
+        if: success() || failure()
+        run: swift test --sanitize=thread --filter ConcurrencyTests
       - name: Keep the clamscan record
         if: always()
         uses: actions/upload-artifact@v4

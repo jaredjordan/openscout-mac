@@ -31,12 +31,16 @@ public struct ProtectionInputs: Equatable, Sendable {
     public var helperRunning: Bool
     public var openFindings: Int
     public var scanProgress: Double?
+    /// True while a scan waits, for the person to stop using the Mac or for them to resume it.
+    public var scanPaused: Bool
     public var lastDefinitionsUpdate: Date?
     /// False when no engine is usable or the last scan had engine errors.
     public var enginesHealthy: Bool
 
     public init(fullDiskAccess: Bool?, helperRunning: Bool, openFindings: Int,
-                scanProgress: Double?, lastDefinitionsUpdate: Date?, enginesHealthy: Bool = true) {
+                scanProgress: Double?, lastDefinitionsUpdate: Date?, enginesHealthy: Bool = true,
+                scanPaused: Bool = false) {
+        self.scanPaused = scanPaused
         self.enginesHealthy = enginesHealthy
         self.fullDiskAccess = fullDiskAccess
         self.helperRunning = helperRunning

@@ -8,12 +8,16 @@ public struct AllowEntry: Codable, Equatable, Sendable {
     public var allowedAt: Date
     /// Why it was allowed, shown in the Changes view and the inspector.
     public var reason: String
+    /// For a startup item, the program it ran when it was allowed (see StartupApproval).
+    public var programIdentity: String?
 
-    public init(path: String, sha256: String, allowedAt: Date = Date(), reason: String) {
+    public init(path: String, sha256: String, allowedAt: Date = Date(), reason: String,
+                programIdentity: String? = nil) {
         self.path = path
         self.sha256 = sha256
         self.allowedAt = allowedAt
         self.reason = reason
+        self.programIdentity = programIdentity
     }
 }
 

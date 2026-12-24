@@ -33,7 +33,7 @@ final class RealToolTests: XCTestCase {
     }
 
     func testRealClamAVLimitAlertsAreSkippedNeverCleanOrFailed() {
-        for name in ["deep-nesting.zip", "many-files.zip", "big-total.zip"] {
+        for name in ["deep-nesting.zip", "many-files.zip", "big-total.zip", "big-entry.zip"] {
             let result = engine().scan(paths: [file(name), file("clean.txt")])
             XCTAssertEqual(result.skipped, [file(name)], "\(name) is listed as too large to scan fully")
             XCTAssertTrue(result.matches.isEmpty, "\(name)")
@@ -95,6 +95,26 @@ final class RealToolTests: XCTestCase {
     }
 
     #if os(macOS)
+    /// Round 1 concern on OS-BUG-005: the stricter check must not flag apps from other
+    /// developers that are validly signed. Uses whichever of these the runner has installed.
+    func testValidlySignedThirdPartyAppsStillReadAsSigned() throws {
+        let candidates = ["Google Chrome", "Firefox", "Microsoft Edge", "Visual Studio Code"]
+        var checked = 0
+        for name in candidates {
+            let bundle = "/Applications/\(name).app"
+            guard FileManager.default.fileExists(atPath: bundle) else { continue }
+            let executable = Bundle(path: bundle)?.executablePath
+            for path in [bundle] + (executable.map { [$0] } ?? []) {
+                let info = SignatureChecker().check(path: path)
+                print("SIGNATURE \(path): signed=\(info.isSigned) team=\(info.teamID ?? "-") problem=\(info.problem ?? "-")")
+                XCTAssertTrue(info.isSigned, "\(path): \(info.problem ?? "not signed")")
+                XCTAssertNotNil(info.teamID, path)
+                checked += 1
+            }
+        }
+        if checked == 0 { throw XCTSkip("None of \(candidates) is installed on this runner") }
+    }
+
     /// OS-BUG-005: codesign -dv only displays a signature, so ad-hoc and tampered programs
     /// read as signed.
     func testAdHocAndTamperedProgramsAreNotTreatedAsSigned() throws {

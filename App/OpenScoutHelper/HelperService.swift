@@ -25,7 +25,8 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
     private var scanPaused = false
     private var userPaused = false
     private var scanCancelled = false
-    private var lastPosture: [PostureResult] = []
+    private let lastPosture = SharedValue<[PostureResult]>([])
+    private let scans = ScanRunner()
     /// When a Downloads scan last failed. Guarded by `control`.
     private var lastDownloadFailure: Date?
 
@@ -80,9 +81,9 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
             if let problem = refreshClamAV() { store.log(problem) }
         }
         if ScanPlanner.quickScanDue(lastQuickScan: lastQuick, now: now, settings: settings) {
-            runScan(.quick, userStarted: false)
+            scans.start { [weak self] in self?.runScan(.quick, userStarted: false) }
         } else if ScanPlanner.fullScanDue(lastFullScan: lastFull, now: now, settings: settings, conditions: conditions) {
-            runScan(.full, userStarted: false)
+            scans.start { [weak self] in self?.runScan(.full, userStarted: false) }
         }
         setPosture(posture.runAll())
         selfTestEngine()
@@ -106,16 +107,11 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
     private func checkStartupItems() {
         let scan = StartupItemScanner.scan(directories: StartupLocations.standard(home: Paths.home))
         let baseline = store.read(\.startupBaseline)
-        let diff = StartupDiff.between(old: baseline, new: scan.items)
-        for item in diff.added + diff.changed {
-            if allowStore.isAllowed(path: item.plistPath, sha256: item.plistSHA256) { continue }
-            let signature = item.program.map { signatures.check(path: $0) }
-            let finding = FindingBuilder.finding(forNewStartupItem: item, signature: signature)
-            record(finding)
-        }
-        for path in scan.unreadable {
-            store.log("Couldn't read startup item \(path)")
-        }
+        let result = StartupCheck.evaluate(scan: scan, baseline: baseline, allowStore: allowStore,
+                                           signature: { [signatures] in signatures.check(path: $0) },
+                                           programIdentity: StartupApproval.programIdentity)
+        result.findings.forEach(record)
+        result.logLines.forEach { store.log($0) }
         store.update { $0.startupBaseline = scan.items }
     }
 
@@ -205,18 +201,17 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         }
         let cancelled = isCancelled()
         control.lock(); scanProgress = nil; scanPaused = false; userPaused = false
-        // Downloads are scanned on another queue. A failure there after this scan started is
-        // about a file this scan may never have seen, so it isn't cleared.
-        let downloadFailedSinceStart = lastDownloadFailure.map { $0 >= scanStarted } ?? false
+        let lastFailure = lastDownloadFailure
         control.unlock()
         let name = kind == .quick ? "Quick scan" : "Full scan"
         let uniqueProblems = Array(Set(problems)).sorted()
         store.update { state in
             // A stopped scan proves nothing, so it never clears an earlier failure.
             if !cancelled { state.lastScanProblems = uniqueProblems }
-            // A finished scan that covered Downloads with every engine working clears an earlier
-            // Downloads failure. Otherwise one failure stayed until the next download.
-            if !cancelled && uniqueProblems.isEmpty && !downloadFailedSinceStart { state.downloadProblems = [] }
+            if ScanCompletion.clearsDownloadProblems(cancelled: cancelled, scanProblems: uniqueProblems,
+                                                     scanStarted: scanStarted, lastDownloadFailure: lastFailure) {
+                state.downloadProblems = []
+            }
             // A scan only counts as done when every engine ran. Otherwise it runs again.
             if !cancelled && uniqueProblems.isEmpty {
                 if kind == .quick { state.lastQuickScan = Date() } else { state.lastFullScan = Date() }
@@ -250,11 +245,9 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
     private func record(_ finding: Finding) {
         var isNew = false
         store.update { state in
-            let duplicate = state.findings.contains {
-                $0.evidence.path == finding.evidence.path && $0.evidence.ruleID == finding.evidence.ruleID
-            }
-            if !duplicate {
-                state.findings.append(finding)
+            let merged = FindingLog.merge(finding, into: state.findings)
+            state.findings = merged.findings
+            if merged.isNew {
                 state.activity.append(ActivityEntry(text: "Found: \(finding.title)"))
                 isNew = true
             }
@@ -354,8 +347,9 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
                 store.log("Held OpenScout's first ClamAV definitions: they flagged \(flagged.count) of your apps")
                 return Self.heldFirstInstallMessage
             }
-            store.log("Didn't install a ClamAV update: it flagged \(flagged.count) installed apps the current definitions don't")
-            return "ClamAV update not installed: it flagged apps the current definitions don't. The current definitions stay in use."
+            let message = DefinitionMessages.discardedUpdate(flaggedCount: flagged.count)
+            store.log(message.log)
+            return message.status
         } catch EngineError.failed(tool: _, exitCode: _, stderr: let detail) {
             return "ClamAV update not installed. The test against your apps failed: \(detail)"
         } catch {
@@ -369,7 +363,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         control.lock()
         let progress = scanProgress
         let paused = scanPaused
-        let posture = lastPosture
+        let posture = lastPosture.get()
         control.unlock()
         let fda = FullDiskAccessProbe.hasAccess(home: Paths.home)
         let haveDefinitions = FileManager.default.fileExists(atPath: definitions.currentDirectory(source: "clamav").path)
@@ -378,7 +372,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
             let problems = haveEngine ? state.lastScanProblems + state.downloadProblems : [ScanService.noEnginesError]
             let inputs = ProtectionInputs(fullDiskAccess: fda, helperRunning: true, openFindings: state.findings.count,
                                           scanProgress: progress, lastDefinitionsUpdate: state.lastDefinitionsUpdate,
-                                          enginesHealthy: problems.isEmpty)
+                                          enginesHealthy: problems.isEmpty, scanPaused: paused)
             let mark = ProtectionState.mark(for: inputs, now: Date())
             let held = definitions.heldInstall(source: "clamav")
                 .map { HeldDefinitionsSummary(version: $0.manifest.version, flagged: $0.flagged, heldAt: $0.heldAt) }
@@ -402,7 +396,10 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
 
     func startScan(kind: String, reply: @escaping (String?) -> Void) {
         guard let scanKind = ScanKind(rawValue: kind) else { return reply("Unknown scan kind") }
-        work.async { [weak self] in self?.runScan(scanKind, userStarted: true) }
+        work.async { [weak self] in
+            guard let self else { return }
+            self.scans.start { [weak self] in self?.runScan(scanKind, userStarted: true) }
+        }
         reply(nil)
     }
 
@@ -514,7 +511,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
 
     /// Written on the work queue and read by status calls on XPC threads, so it goes through the lock.
     private func setPosture(_ results: [PostureResult]) {
-        control.lock(); lastPosture = results; control.unlock()
+        lastPosture.set(results)
     }
 
     static let heldFirstInstallMessage =

@@ -85,6 +85,35 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(result.skipped, ["/big.dmg"])
     }
 
+    func testFilesOverTheSizeLimitNeverReachClamscan() throws {
+        // ClamAV 1.5 exits 2 for a file over its size limit, which read as an engine failure for
+        // the whole batch. Such files are set aside first and listed as skipped.
+        let dir = try makeTempDir()
+        let small = dir.appendingPathComponent("small.bin").path
+        let big = dir.appendingPathComponent("big.bin").path
+        let edge = dir.appendingPathComponent("edge.bin").path
+        try Data(count: 10).write(to: URL(fileURLWithPath: small))
+        try Data(count: 2_000).write(to: URL(fileURLWithPath: big))
+        try Data(count: 1_000).write(to: URL(fileURLWithPath: edge))
+        let runner = FakeRunner()
+        runner.results["/c"] = CommandResult(exitCode: 0, stdout: "")
+        var engine = ClamAVEngine(clamscanPath: "/c", databaseDirectory: "/db", runner: runner)
+        engine.sizeLimitBytes = 1_000
+
+        let result = engine.scan(paths: [small, big, edge])
+        XCTAssertEqual(result.skipped, [big])
+        XCTAssertTrue(result.errors.isEmpty)
+        XCTAssertEqual(runner.calls.count, 1)
+        XCTAssertEqual(Array(runner.calls[0].1.suffix(3)), ["--", small, edge],
+                       "a file exactly at the limit is still scanned, and the large one is left out")
+
+        // A batch of nothing but oversized files doesn't run clamscan at all.
+        let only = engine.scan(paths: [big])
+        XCTAssertEqual(only.skipped, [big])
+        XCTAssertTrue(only.errors.isEmpty)
+        XCTAssertEqual(runner.calls.count, 1)
+    }
+
     func testRecursiveScanAcceptsFilesInsideInputs() {
         let runner = FakeRunner()
         runner.results["/c"] = CommandResult(exitCode: 1, stdout: "/Applications/X.app/Contents/MacOS/X: Bad FOUND\n/Elsewhere/y: Bad FOUND\n")

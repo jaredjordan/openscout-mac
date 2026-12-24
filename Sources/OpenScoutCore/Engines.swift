@@ -54,6 +54,19 @@ func isWithin(_ path: String, inputs: Set<String>, recursive: Bool) -> Bool {
     return inputs.contains { path.hasPrefix($0.hasSuffix("/") ? $0 : $0 + "/") }
 }
 
+/// Size in bytes of the item at `path`, or nil when it can't be read. A symbolic link reports
+/// its own size, never its target's. Foundation hands the number back as an NSNumber on macOS
+/// and can hand back a plain integer on Linux.
+func fileByteCount(atPath path: String, fileManager: FileManager = .default) -> Int64? {
+    guard let size = (try? fileManager.attributesOfItem(atPath: path))?[.size] else { return nil }
+    if let number = size as? NSNumber { return number.int64Value }
+    if let number = size as? UInt64 { return Int64(clamping: number) }
+    if let number = size as? Int64 { return number }
+    if let number = size as? UInt { return Int64(clamping: number) }
+    if let number = size as? Int { return Int64(number) }
+    return nil
+}
+
 /// ClamAV, run as a separate process. The project is Apache 2.0 and ClamAV is GPLv2,
 /// so OpenScout never links libclamav. See docs/decisions/0001-license-and-clamav.md.
 public struct ClamAVEngine: ScanEngine {
@@ -65,6 +78,13 @@ public struct ClamAVEngine: ScanEngine {
 
     /// Prefix of ClamAV's own "file too big to scan fully" alerts.
     static let limitsPrefix = "Heuristics.Limits.Exceeded"
+
+    /// ClamAV's per-file size limit in MiB, passed as --max-filesize.
+    public static let maxFileSizeMiB = 512
+    /// Files larger than this are listed as skipped and never handed to clamscan. ClamAV 1.5
+    /// exits 2 for a file over its size limit and, with --infected, prints nothing that explains
+    /// the exit, so one large file read as an engine failure for its whole batch.
+    public var sizeLimitBytes = Int64(ClamAVEngine.maxFileSizeMiB) * 1024 * 1024
 
     public init(clamscanPath: String, databaseDirectory: String,
                 runner: CommandRunner = ProcessCommandRunner(), timeout: TimeInterval = 600) {
@@ -78,18 +98,24 @@ public struct ClamAVEngine: ScanEngine {
         // Raised size limits plus --alert-exceeds-max, so a file padded past the limit is
         // reported as not fully scanned instead of passing silently. "--" ends options so a
         // file named like a flag can't change behavior.
-        ["--no-summary", "--infected", "--max-filesize=512M", "--max-scansize=1024M",
+        ["--no-summary", "--infected", "--max-filesize=\(maxFileSizeMiB)M", "--max-scansize=1024M",
          "--alert-exceeds-max=yes", "--database=\(databaseDirectory)"]
             + (recursive ? ["--recursive"] : []) + ["--"] + paths
     }
 
     public func scan(paths: [String], recursive: Bool) -> EngineScanResult {
         guard !paths.isEmpty else { return EngineScanResult() }
+        // Files over the size limit are set aside before clamscan runs (see sizeLimitBytes).
+        // clamscan walks the folders of a recursive scan itself, so those can't be checked here.
+        let oversized = recursive ? [] : paths.filter { (fileByteCount(atPath: $0) ?? 0) > sizeLimitBytes }
+        let oversizedSet = Set(oversized)
+        let candidates = paths.filter { !oversizedSet.contains($0) }
         // A path with a newline can forge output lines for its neighbors, so each one is
         // scanned alone and any detection is attributed to it directly.
-        let unsafe = paths.filter { $0.contains("\n") || $0.contains("\r") }
-        let normal = paths.filter { !unsafe.contains($0) }
+        let unsafe = candidates.filter { $0.contains("\n") || $0.contains("\r") }
+        let normal = candidates.filter { !unsafe.contains($0) }
         var out = normal.isEmpty ? EngineScanResult() : scanBatch(normal, recursive: recursive)
+        out.skipped += oversized
         for path in unsafe {
             let single = scanSingleUnsafe(path)
             out.matches += single.matches

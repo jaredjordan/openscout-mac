@@ -47,6 +47,13 @@ public final class DefinitionStore: @unchecked Sendable {
         return try? JSONDecoder.openScout.decode(DefinitionManifest.self, from: data)
     }
 
+    /// True when the set in use holds exactly these files, by name and SHA-256. A check that
+    /// downloads nothing new has nothing to test or swap.
+    public func isInstalled(source: String, files: [String: String]) -> Bool {
+        guard let current = currentManifest(source: source), !files.isEmpty else { return false }
+        return current.files == files
+    }
+
     /// Installs a downloaded set.
     /// - Parameters:
     ///   - downloaded: folder holding exactly the files the manifest lists.

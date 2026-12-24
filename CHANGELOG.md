@@ -10,6 +10,10 @@ Every change to OpenScout is listed here, including detections that were added o
 - Until the first definitions are installed, OpenScout retries the download every hour instead of every four hours.
 - If the background helper is registered but macOS won't start it, which happens after an update signed differently from the build that first registered it, OpenScout registers it again on launch.
 - New startup items and downloads are checked right away, even while definitions are downloading or a scan is running. They used to wait behind those jobs, for up to an hour on first launch.
+- Definitions now finish installing on Macs with large apps. Each update is tested against your installed apps before it's used. That test read every file inside every app, ran past its one-hour limit, and started over an hour later without installing anything. It now tests the programs each app runs (up to 500 files and 4 GB), which took 13 minutes in the background on the Mac it was measured on. See docs/decisions/0005-definitions-test-corpus.md.
+- One app over 512 MB no longer blocks every definitions update or marks a scan as failed. ClamAV 1.5 reports a file over its size limit as an error. OpenScout now sets those files aside before scanning and lists them as too large to scan fully.
+- A definitions check that finds nothing new no longer repeats the test. It used to test and reinstall the same definitions every four hours.
+- When the test fails, Recent Activity says so in plain words instead of showing an internal error.
 
 ## [0.1.0-alpha.2] - 2026-11-27
 

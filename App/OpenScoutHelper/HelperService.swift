@@ -299,20 +299,34 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
                                                  to: download.appendingPathComponent(name))
                 files[name] = try Hashing.sha256(fileAt: download.appendingPathComponent(name))
             }
+            // Most checks find nothing new. The installed set has already been tested, so there's
+            // nothing to scan or swap, and the check still counts as a fresh one.
+            if definitions.isInstalled(source: "clamav", files: files) {
+                store.update { $0.lastDefinitionsUpdate = Date() }
+                return nil
+            }
             let version = ISO8601DateFormatter().string(from: Date())
-            let corpus = ["/Applications"]
+            // The programs each installed app runs, capped so the test stays bounded. Scanning every
+            // file inside every app ran past its timeout on Macs with large apps, so no update was
+            // ever installed. See docs/decisions/0005-definitions-test-corpus.md.
+            let corpus = DefinitionCorpus.select(applicationDirectories: [
+                URL(fileURLWithPath: "/Applications"), Paths.home.appendingPathComponent("Applications"),
+            ]).files
             let currentDB = definitions.currentDirectory(source: "clamav")
             let currentlyFlagged: Set<String> = FileManager.default.fileExists(atPath: currentDB.path)
-                ? Set(ClamAVEngine(clamscanPath: clamscan, databaseDirectory: currentDB.path, timeout: 3600)
-                        .scan(paths: corpus, recursive: true).matches.map(\.path))
+                ? Set(ClamAVEngine(clamscanPath: clamscan, databaseDirectory: currentDB.path,
+                                   timeout: DefinitionCorpus.scanTimeout)
+                        .scan(paths: corpus).matches.map(\.path))
                 : []
             try definitions.install(manifest: DefinitionManifest(source: "clamav", version: version, files: files),
                                     from: download, currentlyFlagged: currentlyFlagged) { staged in
-                // Scan inside every app bundle with the candidate set. Anything new it flags holds the update.
+                // Test the candidate set against those programs. Anything new it flags holds the update.
                 // Unreadable files are already split out as skipped, so any error left means the
-                // candidate set itself is broken (for example a malformed database). Never install it.
-                let check = ClamAVEngine(clamscanPath: clamscan, databaseDirectory: staged.path, timeout: 3600)
-                    .scan(paths: corpus, recursive: true)
+                // candidate set itself is broken (for example a malformed database) or the test
+                // didn't finish. Never install it.
+                let check = ClamAVEngine(clamscanPath: clamscan, databaseDirectory: staged.path,
+                                         timeout: DefinitionCorpus.scanTimeout)
+                    .scan(paths: corpus)
                 if !check.errors.isEmpty {
                     throw EngineError.failed(tool: "clamscan", exitCode: 2, stderr: check.errors.joined(separator: "; "))
                 }
@@ -326,6 +340,8 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         } catch DefinitionError.corpusCheckFailed(let flagged) {
             store.log("Held a ClamAV update: it flagged \(flagged.count) installed apps it didn't flag before")
             return "Update held for review"
+        } catch EngineError.failed(tool: _, exitCode: _, stderr: let detail) {
+            return "ClamAV update not installed. The test against your apps failed: \(detail)"
         } catch {
             return "ClamAV update failed: \(error)"
         }

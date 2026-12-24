@@ -123,4 +123,97 @@ final class DefinitionTests: XCTestCase {
         XCTAssertTrue(UpdatePolicy.isStale(lastUpdate: now.addingTimeInterval(-4 * 86400), now: now))
         XCTAssertTrue(UpdatePolicy.isStale(lastUpdate: nil, now: now))
     }
+
+    func testIsInstalledComparesTheExactFileSet() throws {
+        let store = DefinitionStore(root: try makeTempDir())
+        let (v1, h1) = try makeDownload(["daily.cld": "one", "main.cvd": "main"])
+        XCTAssertFalse(store.isInstalled(source: "clamav", files: h1), "nothing is installed yet")
+        try store.install(manifest: DefinitionManifest(source: "clamav", version: "1", files: h1),
+                          from: v1, corpusCheck: { _ in [] })
+        XCTAssertTrue(store.isInstalled(source: "clamav", files: h1))
+
+        var changed = h1
+        changed["daily.cld"] = Hashing.sha256(data: Data("two".utf8))
+        XCTAssertFalse(store.isInstalled(source: "clamav", files: changed), "a new daily file is an update")
+        var extra = h1
+        extra["bytecode.cvd"] = Hashing.sha256(data: Data("b".utf8))
+        XCTAssertFalse(store.isInstalled(source: "clamav", files: extra), "an added file is an update")
+        XCTAssertFalse(store.isInstalled(source: "clamav", files: [:]), "an empty download never counts as installed")
+        XCTAssertFalse(store.isInstalled(source: "yara", files: h1), "another source is separate")
+    }
+
+    // MARK: Corpus for the pre-install test
+
+    /// Builds a folder of fake apps. Keys are paths under the folder, values are sizes in bytes.
+    func makeApps(_ files: [String: Int]) throws -> URL {
+        let root = try makeTempDir()
+        for (relative, size) in files {
+            let url = root.appendingPathComponent(relative)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(count: size).write(to: url)
+        }
+        return root
+    }
+
+    func testCorpusIsTheProgramsInsideEachApp() throws {
+        let apps = try makeApps([
+            "Beta.app/Contents/MacOS/Beta": 10,
+            "Beta.app/Contents/MacOS/BetaHelper": 10,
+            "Beta.app/Contents/Resources/big.dat": 10,
+            "Beta.app/Contents/Frameworks/Lib.framework/Lib": 10,
+            "Alpha.app/Contents/MacOS/Alpha": 10,
+            "Utilities/Tool.app/Contents/MacOS/Tool": 10,
+            "Utilities/Deep/Hidden.app/Contents/MacOS/Hidden": 10,
+            "Notes/readme.txt": 10,
+            "NoPrograms.app/Contents/Info.plist": 10,
+        ])
+        let picked = DefinitionCorpus.select(
+            applicationDirectories: [apps, apps.appendingPathComponent("Missing")])
+        let expected = ["Alpha.app/Contents/MacOS/Alpha", "Beta.app/Contents/MacOS/Beta",
+                        "Beta.app/Contents/MacOS/BetaHelper", "Utilities/Tool.app/Contents/MacOS/Tool"]
+            .map { apps.appendingPathComponent($0).path }
+        XCTAssertEqual(picked.files, expected)
+        XCTAssertFalse(picked.truncated)
+    }
+
+    func testCorpusNeverFollowsSymbolicLinks() throws {
+        let apps = try makeApps(["Real.app/Contents/MacOS/Real": 10])
+        let outside = try makeApps(["Elsewhere.app/Contents/MacOS/Elsewhere": 10, "payload": 10])
+        // A linked app, a linked programs folder and a linked program are all left out.
+        try fm.createSymbolicLink(at: apps.appendingPathComponent("Linked.app"),
+                                  withDestinationURL: outside.appendingPathComponent("Elsewhere.app"))
+        try fm.createDirectory(at: apps.appendingPathComponent("Hollow.app/Contents"),
+                               withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: apps.appendingPathComponent("Hollow.app/Contents/MacOS"),
+                                  withDestinationURL: outside.appendingPathComponent("Elsewhere.app/Contents/MacOS"))
+        try fm.createSymbolicLink(at: apps.appendingPathComponent("Real.app/Contents/MacOS/alias"),
+                                  withDestinationURL: outside.appendingPathComponent("payload"))
+        let picked = DefinitionCorpus.select(applicationDirectories: [apps])
+        XCTAssertEqual(picked.files, [apps.appendingPathComponent("Real.app/Contents/MacOS/Real").path])
+        XCTAssertFalse(picked.truncated)
+    }
+
+    func testCorpusCapsFileCountAndTotalSize() throws {
+        let apps = try makeApps([
+            "A.app/Contents/MacOS/a": 40,
+            "B.app/Contents/MacOS/b": 100,
+            "C.app/Contents/MacOS/c": 40,
+            "D.app/Contents/MacOS/d": 40,
+        ])
+        func names(_ selection: DefinitionCorpus.Selection) -> [String] {
+            selection.files.map { URL(fileURLWithPath: $0).lastPathComponent }
+        }
+        let all = DefinitionCorpus.select(applicationDirectories: [apps])
+        XCTAssertEqual(names(all), ["a", "b", "c", "d"])
+        XCTAssertFalse(all.truncated)
+
+        let byCount = DefinitionCorpus.select(applicationDirectories: [apps], maxFiles: 2)
+        XCTAssertEqual(names(byCount), ["a", "b"])
+        XCTAssertTrue(byCount.truncated)
+
+        // b doesn't fit in 120 bytes after a, so it's left out and the smaller ones still go in.
+        let bySize = DefinitionCorpus.select(applicationDirectories: [apps], maxTotalBytes: 120)
+        XCTAssertEqual(names(bySize), ["a", "c", "d"])
+        XCTAssertTrue(bySize.truncated)
+    }
 }

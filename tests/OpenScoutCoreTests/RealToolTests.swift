@@ -86,7 +86,7 @@ final class RealToolTests: XCTestCase {
         })
         let held = try XCTUnwrap(store.heldInstall(source: "clamav"))
         XCTAssertEqual(held.flagged.map { URL(fileURLWithPath: $0).lastPathComponent }, ["Fake"])
-        try store.releaseHeld(source: "clamav")
+        try store.releaseHeld(source: "clamav", version: held.manifest.version)
         let installed = ClamAVEngine(clamscanPath: clamscan,
                                      databaseDirectory: store.currentDirectory(source: "clamav").path)
         let report = ScanService(engines: [installed]).scan(paths: held.flagged)

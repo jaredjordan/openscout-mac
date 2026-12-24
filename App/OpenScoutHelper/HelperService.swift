@@ -61,7 +61,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         timer.resume()
         self.timer = timer
         work.async { [weak self] in
-            self?.lastPosture = self?.posture.runAll() ?? []
+            self?.setPosture(self?.posture.runAll() ?? [])
             self?.selfTestEngine()
         }
     }
@@ -82,7 +82,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         } else if ScanPlanner.fullScanDue(lastFullScan: lastFull, now: now, settings: settings, conditions: conditions) {
             runScan(.full, userStarted: false)
         }
-        lastPosture = posture.runAll()
+        setPosture(posture.runAll())
         selfTestEngine()
     }
 
@@ -206,6 +206,9 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         store.update { state in
             // A stopped scan proves nothing, so it never clears an earlier failure.
             if !cancelled { state.lastScanProblems = uniqueProblems }
+            // A finished scan that covered Downloads with every engine working clears an earlier
+            // Downloads failure. Otherwise one failure stayed until the next download.
+            if !cancelled && uniqueProblems.isEmpty { state.downloadProblems = [] }
             // A scan only counts as done when every engine ran. Otherwise it runs again.
             if !cancelled && uniqueProblems.isEmpty {
                 if kind == .quick { state.lastQuickScan = Date() } else { state.lastFullScan = Date() }
@@ -227,7 +230,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
                 at: root, includingPropertiesForKeys: [.isRegularFileKey],
                 options: [], errorHandler: { _, _ in true }) else { continue }
             for case let url as URL in walker {
-                if skip.contains(where: { url.path.hasPrefix($0) }) { walker.skipDescendants(); continue }
+                if ScanTargets.isExcluded(url.path, by: skip) { walker.skipDescendants(); continue }
                 if (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
                     files.append(url.path)
                 }
@@ -343,8 +346,8 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
                 store.log("Held OpenScout's first ClamAV definitions: they flagged \(flagged.count) of your apps")
                 return Self.heldFirstInstallMessage
             }
-            store.log("Held a ClamAV update: it flagged \(flagged.count) installed apps it didn't flag before")
-            return "Update held for review"
+            store.log("Didn't install a ClamAV update: it flagged \(flagged.count) installed apps the current definitions don't")
+            return "ClamAV update not installed: it flagged apps the current definitions don't. The current definitions stay in use."
         } catch EngineError.failed(tool: _, exitCode: _, stderr: let detail) {
             return "ClamAV update not installed. The test against your apps failed: \(detail)"
         } catch {
@@ -358,6 +361,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         control.lock()
         let progress = scanProgress
         let paused = scanPaused
+        let posture = lastPosture
         control.unlock()
         let fda = FullDiskAccessProbe.hasAccess(home: Paths.home)
         let haveDefinitions = FileManager.default.fileExists(atPath: definitions.currentDirectory(source: "clamav").path)
@@ -369,14 +373,14 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
                                           enginesHealthy: problems.isEmpty)
             let mark = ProtectionState.mark(for: inputs, now: Date())
             let held = definitions.heldInstall(source: "clamav")
-                .map { HeldDefinitionsSummary(flagged: $0.flagged, heldAt: $0.heldAt) }
+                .map { HeldDefinitionsSummary(version: $0.manifest.version, flagged: $0.flagged, heldAt: $0.heldAt) }
             return HelperStatus(mark: mark,
                                 accessibilityLabel: ProtectionState.accessibilityLabel(for: mark, inputs: inputs),
                                 fullDiskAccess: fda, lastQuickScan: state.lastQuickScan, lastFullScan: state.lastFullScan,
                                 lastDefinitionsUpdate: state.lastDefinitionsUpdate,
                                 definitionsVersion: definitions.currentManifest(source: "clamav")?.version,
                                 scanProgress: progress, scanPaused: paused, findings: state.findings,
-                                startupItems: state.startupBaseline, posture: lastPosture,
+                                startupItems: state.startupBaseline, posture: posture,
                                 recentActivity: Array(state.activity.suffix(20).reversed()),
                                 settings: state.settings,
                                 problems: problems,
@@ -500,15 +504,20 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         work.async { [weak self] in reply(self?.refreshClamAV()) }
     }
 
+    /// Written on the work queue and read by status calls on XPC threads, so it goes through the lock.
+    private func setPosture(_ results: [PostureResult]) {
+        control.lock(); lastPosture = results; control.unlock()
+    }
+
     static let heldFirstInstallMessage =
         "ClamAV definitions are held because they flagged some of your apps. Review them in OpenScout."
 
-    func releaseHeldDefinitions(confirmed: Bool, reply: @escaping (String?) -> Void) {
+    func releaseHeldDefinitions(version: String, confirmed: Bool, reply: @escaping (String?) -> Void) {
         guard confirmed else { return reply("Installing held definitions needs confirmation") }
         work.async { [weak self] in
             guard let self else { return reply("The helper is shutting down") }
             do {
-                let held = try self.definitions.releaseHeld(source: "clamav")
+                let held = try self.definitions.releaseHeld(source: "clamav", version: version)
                 self.store.update {
                     $0.lastDefinitionsUpdate = Date()
                     $0.activity.append(ActivityEntry(
@@ -521,6 +530,8 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
                 reply(nil)
             } catch DefinitionError.nothingHeld {
                 reply("There are no held definitions to install")
+            } catch DefinitionError.heldSetChanged {
+                reply("Newer definitions were held while you were reviewing. Review the new list before installing.")
             } catch DefinitionError.alreadyHaveDefinitions {
                 reply("Definitions are already installed, so the held set was discarded")
             } catch {

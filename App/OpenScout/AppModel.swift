@@ -124,8 +124,8 @@ final class AppModel: ObservableObject {
     }
 
     /// Only call after the confirmation dialog, which lists what the held set flagged.
-    func releaseHeldDefinitionsConfirmed() {
-        helper()?.releaseHeldDefinitions(confirmed: true) { [weak self] in self?.handle($0) }
+    func releaseHeldDefinitionsConfirmed(_ held: HeldDefinitionsSummary) {
+        helper()?.releaseHeldDefinitions(version: held.version, confirmed: true) { [weak self] in self?.handle($0) }
     }
 
     func restore(_ record: QuarantineRecord) {

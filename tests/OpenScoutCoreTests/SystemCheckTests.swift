@@ -18,7 +18,8 @@ final class SystemCheckTests: XCTestCase {
         XCTAssertEqual(info.teamID, "K4QJ56KR4A")
 
         let adhoc = SignatureChecker.parseCodesign(exitCode: 0, output: "Signature=adhoc\nTeamIdentifier=not set")
-        XCTAssertTrue(adhoc.isSigned)
+        XCTAssertFalse(adhoc.isSigned, "an ad-hoc signature carries no developer identity")
+        XCTAssertEqual(adhoc.problem, SignatureInfo.adHocProblem)
         XCTAssertNil(adhoc.teamID)
 
         XCTAssertFalse(SignatureChecker.parseCodesign(exitCode: 1, output: "/tmp/x: code object is not signed at all").isSigned)

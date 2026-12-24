@@ -170,7 +170,7 @@ final class DefinitionTests: XCTestCase {
         let (dir, hashes) = try makeDownload(["daily.cvd": "first"])
         XCTAssertThrowsError(try store.install(manifest: DefinitionManifest(source: "clamav", version: "1", files: hashes),
                                                from: dir, corpusCheck: { _ in ["/Applications/A.app"] }))
-        let released = try store.releaseHeld(source: "clamav")
+        let released = try store.releaseHeld(source: "clamav", version: "1")
         XCTAssertEqual(released.flagged, ["/Applications/A.app"])
         XCTAssertEqual(store.currentManifest(source: "clamav")?.version, "1")
         XCTAssertTrue(store.isInstalled(source: "clamav", files: hashes))
@@ -178,7 +178,7 @@ final class DefinitionTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: inUse, encoding: .utf8), "first")
         XCTAssertNil(store.heldInstall(source: "clamav"))
         XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("clamav/held.json").path))
-        XCTAssertThrowsError(try store.releaseHeld(source: "clamav")) {
+        XCTAssertThrowsError(try store.releaseHeld(source: "clamav", version: "1")) {
             XCTAssertEqual($0 as? DefinitionError, .nothingHeld)
         }
     }
@@ -196,7 +196,7 @@ final class DefinitionTests: XCTestCase {
 
         var store = try holdOne()
         try Data("swapped".utf8).write(to: held.appendingPathComponent("daily.cvd"))
-        XCTAssertThrowsError(try store.releaseHeld(source: "clamav")) {
+        XCTAssertThrowsError(try store.releaseHeld(source: "clamav", version: "1")) {
             guard case .hashMismatch(let file, _, _)? = $0 as? DefinitionError else {
                 return XCTFail("expected hashMismatch, got \($0)")
             }
@@ -208,14 +208,14 @@ final class DefinitionTests: XCTestCase {
 
         store = try holdOne()
         try Data("echo".utf8).write(to: held.appendingPathComponent("extra.sh"))
-        XCTAssertThrowsError(try store.releaseHeld(source: "clamav")) {
+        XCTAssertThrowsError(try store.releaseHeld(source: "clamav", version: "1")) {
             XCTAssertEqual($0 as? DefinitionError, .unexpectedFile("extra.sh"))
         }
         XCTAssertFalse(fm.fileExists(atPath: store.currentDirectory(source: "clamav").path))
 
         store = try holdOne()
         try fm.removeItem(at: held.appendingPathComponent("daily.cvd"))
-        XCTAssertThrowsError(try store.releaseHeld(source: "clamav")) {
+        XCTAssertThrowsError(try store.releaseHeld(source: "clamav", version: "1")) {
             XCTAssertEqual($0 as? DefinitionError, .missingFile("daily.cvd"))
         }
         XCTAssertFalse(fm.fileExists(atPath: store.currentDirectory(source: "clamav").path))
@@ -258,7 +258,7 @@ final class DefinitionTests: XCTestCase {
         XCTAssertEqual(store.currentManifest(source: "clamav")?.version, "2")
         XCTAssertNil(store.heldInstall(source: "clamav"))
         XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("clamav/held").path))
-        XCTAssertThrowsError(try store.releaseHeld(source: "clamav")) {
+        XCTAssertThrowsError(try store.releaseHeld(source: "clamav", version: "1")) {
             XCTAssertEqual($0 as? DefinitionError, .nothingHeld)
         }
     }
@@ -272,7 +272,7 @@ final class DefinitionTests: XCTestCase {
         // A set reaches current some other way, such as a crash recovery.
         let current = store.currentDirectory(source: "clamav")
         try fm.createDirectory(at: current, withIntermediateDirectories: true)
-        XCTAssertThrowsError(try store.releaseHeld(source: "clamav")) {
+        XCTAssertThrowsError(try store.releaseHeld(source: "clamav", version: "1")) {
             XCTAssertEqual($0 as? DefinitionError, .alreadyHaveDefinitions)
         }
         XCTAssertNil(store.heldInstall(source: "clamav"))

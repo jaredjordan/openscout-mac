@@ -118,8 +118,10 @@ struct OverviewView: View {
         .navigationTitle("Overview")
         .confirmationDialog("Install the held ClamAV definitions?",
                             isPresented: $confirmingHeldInstall, titleVisibility: .visible) {
-            Button("Install and List \(model.status?.heldDefinitions?.flagged.count ?? 0) as Findings", role: .destructive) {
-                model.releaseHeldDefinitionsConfirmed()
+            if let held = model.status?.heldDefinitions {
+                Button("Install and List \(held.flagged.count) as Findings", role: .destructive) {
+                    model.releaseHeldDefinitionsConfirmed(held)
+                }
             }
             Button("Cancel", role: .cancel) {}
         } message: {

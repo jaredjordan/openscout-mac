@@ -71,9 +71,26 @@ final class RegressionTests: XCTestCase {
                                                from: b, corpusCheck: { _ in ["/Applications/Two.app"] }))
 
         // The person confirms what they reviewed: set A.
-        _ = try? store.releaseHeld(source: "clamav")
-        XCTAssertNotEqual(store.currentManifest(source: "clamav")?.version, "B",
-                          "the person reviewed set A, so set B must not be installed on their confirmation")
-        _ = reviewed
+        XCTAssertThrowsError(try store.releaseHeld(source: "clamav", version: reviewed.manifest.version)) {
+            XCTAssertEqual($0 as? DefinitionError, .heldSetChanged)
+        }
+        XCTAssertNil(store.currentManifest(source: "clamav"),
+                     "the person reviewed set A, so set B must not be installed on their confirmation")
+        XCTAssertEqual(store.heldInstall(source: "clamav")?.flagged, ["/Applications/Two.app"],
+                       "set B waits for its own review")
+        let released = try store.releaseHeld(source: "clamav", version: "B")
+        XCTAssertEqual(released.manifest.version, "B")
+    }
+
+    /// OS-BUG-009: the full scan's skip list matched by plain prefix, so /Library/Caches2 was
+    /// skipped along with /Library/Caches.
+    func testSkipListMatchesWholeFolderNames() {
+        let skip = ["/System", "/Library/Caches/"]
+        XCTAssertTrue(ScanTargets.isExcluded("/System", by: skip))
+        XCTAssertTrue(ScanTargets.isExcluded("/System/Library/x", by: skip))
+        XCTAssertTrue(ScanTargets.isExcluded("/Library/Caches", by: skip))
+        XCTAssertTrue(ScanTargets.isExcluded("/Library/Caches/a", by: skip))
+        XCTAssertFalse(ScanTargets.isExcluded("/SystemTools/payload", by: skip))
+        XCTAssertFalse(ScanTargets.isExcluded("/Library/Caches2/payload", by: skip))
     }
 }

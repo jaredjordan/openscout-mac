@@ -4,6 +4,24 @@ Every change to OpenScout is listed here, including detections that were added o
 
 ## [Unreleased]
 
+## [0.1.0-alpha.5] - 2026-12-24
+
+Fixes found in verification testing. See docs/VERIFICATION.md.
+
+### Fixed
+- File names with unusual line-break characters are now always scanned on their own, so a crafted name can't change how scan results are read.
+- When one file in a batch is a detection, files in the same batch that couldn't be read are now listed as skipped and engine errors are reported. Before, both were dropped.
+- Programs with only an ad-hoc signature, or whose contents no longer match their signature, now count as not validly signed, and the finding says why.
+- A definitions set is now always loaded during its test, so a set ClamAV can't read fails its test even when there are no apps to test against.
+- Installing a held first definitions set now installs only the set you reviewed. If a newer set was held while you were reviewing, it waits for its own review.
+- A finished scan with no problems now clears an earlier Downloads scan failure from the status.
+- The full scan's skip list now matches whole folder names, so a folder whose name only starts the same way as a skipped one is still scanned.
+- When an update is discarded because it flagged apps, the status now says it wasn't installed and the current definitions stay in use. It used to say the update was held for review.
+- Fixed a race in reading system security status.
+
+### Added
+- A CI job that runs the engine against real ClamAV and codesign on a macOS runner, using only harmless test files (the EICAR test string, zeros and small text files).
+
 ## [0.1.0-alpha.4] - 2026-12-24
 
 ### Added

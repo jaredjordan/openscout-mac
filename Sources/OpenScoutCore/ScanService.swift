@@ -62,6 +62,15 @@ public enum ScanTargets {
     }
 
     /// Partial downloads are skipped until the browser finishes writing them.
+    /// True when `path` is one of `excluded` or inside one of them. A plain prefix test would
+    /// also exclude a sibling such as `Caches2` next to `Caches`.
+    public static func isExcluded(_ path: String, by excluded: [String]) -> Bool {
+        excluded.contains { root in
+            let trimmed = root.hasSuffix("/") ? String(root.dropLast()) : root
+            return path == trimmed || path.hasPrefix(trimmed + "/")
+        }
+    }
+
     public static func isPartialDownload(_ path: String) -> Bool {
         let partial = [".crdownload", ".download", ".part", ".partial", ".opdownload"]
         return partial.contains { path.lowercased().hasSuffix($0) }

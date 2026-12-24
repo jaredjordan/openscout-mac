@@ -23,6 +23,8 @@ public enum DefinitionError: Error, Equatable {
     case nothingToRollBack
     case nothingHeld
     case alreadyHaveDefinitions
+    /// The held set is not the one the person reviewed: a newer download replaced it.
+    case heldSetChanged
 }
 
 /// A first definitions set whose test flagged apps on this Mac. Every file matched its
@@ -157,13 +159,15 @@ public final class DefinitionStore: @unchecked Sendable {
     }
 
     /// Puts the held first set in use. Call only after the person has seen what it flagged and
-    /// confirmed. Every file is checked against its fingerprint again first, and a set that
+    /// confirmed, passing the version they saw. If a newer set has been held since, nothing is
+    /// installed and the newer set waits for its own review. Every file is checked against its fingerprint again first, and a set that
     /// fails that check is discarded, never used. Only a first install can be released: once a
     /// set is in use, an update that flags apps is discarded as before.
     @discardableResult
-    public func releaseHeld(source: String) throws -> HeldDefinitions {
+    public func releaseHeld(source: String, version: String) throws -> HeldDefinitions {
         lock.lock(); defer { lock.unlock() }
         guard let held = heldLocked(source: source) else { throw DefinitionError.nothingHeld }
+        guard held.manifest.version == version else { throw DefinitionError.heldSetChanged }
         let current = dir(source, "current")
         guard !fileManager.fileExists(atPath: current.path) else {
             discardHeldLocked(source: source)

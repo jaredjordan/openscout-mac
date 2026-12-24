@@ -112,7 +112,7 @@ public struct ClamAVEngine: ScanEngine {
         let candidates = paths.filter { !oversizedSet.contains($0) }
         // A path with a newline can forge output lines for its neighbors, so each one is
         // scanned alone and any detection is attributed to it directly.
-        let unsafe = candidates.filter { $0.contains("\n") || $0.contains("\r") }
+        let unsafe = candidates.filter(Self.canForgeOutputLines)
         let normal = candidates.filter { !unsafe.contains($0) }
         var out = normal.isEmpty ? EngineScanResult() : scanBatch(normal, recursive: recursive)
         out.skipped += oversized
@@ -123,6 +123,13 @@ public struct ClamAVEngine: ScanEngine {
             out.skipped += single.skipped
         }
         return out
+    }
+
+    /// True for a path that could split one clamscan output line into several. The parser splits
+    /// on every line-break character Swift knows (\n, \r, VT, FF, NEL, U+2028, U+2029), so any of
+    /// those, or any other control character, sends the file to be scanned alone.
+    static func canForgeOutputLines(_ path: String) -> Bool {
+        path.contains(where: \.isNewline) || path.unicodeScalars.contains { $0.properties.generalCategory == .control }
     }
 
     private func scanBatch(_ paths: [String], recursive: Bool) -> EngineScanResult {
@@ -143,6 +150,14 @@ public struct ClamAVEngine: ScanEngine {
             break
         case 1:
             if parsed.isEmpty { out.errors.append("clamscan reported a detection OpenScout couldn't match to a file") }
+            // clamscan exits 1 whenever anything is found, a limit alert included, even when other
+            // files in the batch couldn't be read or the engine reported an error. Those still count.
+            let (unreadable, other) = Self.classifyProblems(result.stdout + "\n" + result.stderr,
+                                                            inputs: inputs, recursive: recursive)
+            out.skipped += unreadable
+            if !other.isEmpty {
+                out.errors.append("clamscan reported a problem: \(other.joined(separator: "; ").prefix(300))")
+            }
         default:
             // Files that vanished or can't be read are routine in Downloads and home folders.
             // They're listed as skipped. Anything else is a real engine failure.
@@ -196,8 +211,18 @@ public struct ClamAVEngine: ScanEngine {
     /// Scans the definitions test set with this engine's database and returns the paths it flags.
     /// Any engine error, a timeout included, throws, so a set whose test didn't finish is never
     /// installed. Files ClamAV skips by design (size or other limits, unreadable) don't count.
+    ///
+    /// A clean probe file is always scanned too, so the set is loaded, and a set that fails to
+    /// load fails its test, even when there's nothing else to test.
     public func corpusCheck(paths: [String]) throws -> Set<String> {
-        let check = scan(paths: paths)
+        let probeDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("openscout-probe-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: probeDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: probeDirectory) }
+        let probe = probeDirectory.appendingPathComponent("probe.txt")
+        try Data("OpenScout definitions load check\n".utf8).write(to: probe)
+        var check = scan(paths: paths + [probe.path])
+        check.matches.removeAll { $0.path == probe.path }
         if !check.errors.isEmpty {
             throw EngineError.failed(tool: "clamscan", exitCode: 2, stderr: check.errors.joined(separator: "; "))
         }
@@ -214,11 +239,15 @@ public struct ClamAVEngine: ScanEngine {
         for raw in output.split(whereSeparator: \.isNewline) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             guard !line.isEmpty, !line.hasSuffix(" FOUND"), !line.hasSuffix(": OK") else { continue }
+            // Warnings, such as the reminder that definitions are a week old, aren't failures.
+            if line.hasPrefix("LibClamAV Warning") { continue }
             if unreadableMarkers.contains(where: { line.contains($0) }) {
                 var body = line
                 if body.hasPrefix("WARNING: ") { body.removeFirst("WARNING: ".count) }
                 if let colon = body.range(of: ": "), isWithin(String(body[..<colon.lowerBound]), inputs: inputs, recursive: recursive) {
-                    unreadable.append(String(body[..<colon.lowerBound]))
+                    // clamscan names a missing file twice (the error, then a WARNING line).
+                    let path = String(body[..<colon.lowerBound])
+                    if !unreadable.contains(path) { unreadable.append(path) }
                     continue
                 }
             }
@@ -355,7 +384,7 @@ public enum FindingBuilder {
         let title = unsigned ? "Unsigned startup item" : "New startup item"
         var summary = "\(item.label) will run \(item.program ?? "a program") "
         summary += item.runAtLoad || item.keepAlive ? "every time you log in." : "when launchd starts it."
-        if unsigned { summary += " Nobody signed it." }
+        if unsigned { summary += signature?.problem.map { " It isn't validly signed: \($0)." } ?? " Nobody signed it." }
         if suspicious { summary += " It runs from a temporary or hidden folder." }
         let ruleID = unsigned ? "OS-STARTUP-0004" : (suspicious ? "OS-STARTUP-0002" : "OS-STARTUP-0001")
         return Finding(

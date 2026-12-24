@@ -4,6 +4,12 @@ Every change to OpenScout is listed here, including detections that were added o
 
 ## [Unreleased]
 
+## [0.1.0-alpha.4] - 2026-12-24
+
+### Added
+- A way to install your first definitions when their test flags some of your apps. Before, that left the Mac with no ClamAV scanning and nothing in the app could change it. OpenScout now keeps that set, shows which programs it flagged on the Overview, and installs it only when you choose Install Definitions and confirm. It checks every file against its fingerprint again first and discards the set if any file changed. Each flagged program then appears as a finding you can allow, quarantine or report. Nothing is deleted.
+- Only a first install can be held this way. A set whose test failed or ran out of time, or whose files didn't match their fingerprints, is still removed. An update that flags apps the definitions in use don't is still discarded, and the definitions in use stay as they were.
+
 ## [0.1.0-alpha.3] - 2026-12-24
 
 Fixes found in the Mac smoke test.

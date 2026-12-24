@@ -142,6 +142,143 @@ final class DefinitionTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: staging.path))
     }
 
+    // MARK: Held first install
+
+    func testFirstInstallThatFlagsAppsIsHeldNotDiscarded() throws {
+        let root = try makeTempDir()
+        let store = DefinitionStore(root: root)
+        let (dir, hashes) = try makeDownload(["daily.cvd": "first", "main.cvd": "main"])
+        XCTAssertThrowsError(try store.install(
+            manifest: DefinitionManifest(source: "clamav", version: "1", files: hashes), from: dir,
+            corpusCheck: { _ in ["/Applications/B.app/Contents/MacOS/B", "/Applications/A.app/Contents/MacOS/A"] })) {
+            XCTAssertEqual($0 as? DefinitionError, .corpusCheckFailed(newlyFlagged: [
+                "/Applications/A.app/Contents/MacOS/A", "/Applications/B.app/Contents/MacOS/B",
+            ]))
+        }
+        XCTAssertFalse(fm.fileExists(atPath: store.currentDirectory(source: "clamav").path), "never installed on its own")
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("clamav/staging").path))
+        let held = try XCTUnwrap(store.heldInstall(source: "clamav"))
+        XCTAssertEqual(held.flagged, ["/Applications/A.app/Contents/MacOS/A", "/Applications/B.app/Contents/MacOS/B"])
+        XCTAssertEqual(held.manifest.files, hashes)
+        XCTAssertTrue(store.isHeld(source: "clamav", files: hashes), "a retry of the same download isn't tested again")
+        XCTAssertFalse(store.isHeld(source: "clamav", files: ["daily.cvd": String(repeating: "a", count: 64)]))
+    }
+
+    func testReleasingAHeldSetInstallsItAfterCheckingEveryFileAgain() throws {
+        let root = try makeTempDir()
+        let store = DefinitionStore(root: root)
+        let (dir, hashes) = try makeDownload(["daily.cvd": "first"])
+        XCTAssertThrowsError(try store.install(manifest: DefinitionManifest(source: "clamav", version: "1", files: hashes),
+                                               from: dir, corpusCheck: { _ in ["/Applications/A.app"] }))
+        let released = try store.releaseHeld(source: "clamav")
+        XCTAssertEqual(released.flagged, ["/Applications/A.app"])
+        XCTAssertEqual(store.currentManifest(source: "clamav")?.version, "1")
+        XCTAssertTrue(store.isInstalled(source: "clamav", files: hashes))
+        let inUse = store.currentDirectory(source: "clamav").appendingPathComponent("daily.cvd")
+        XCTAssertEqual(try String(contentsOf: inUse, encoding: .utf8), "first")
+        XCTAssertNil(store.heldInstall(source: "clamav"))
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("clamav/held.json").path))
+        XCTAssertThrowsError(try store.releaseHeld(source: "clamav")) {
+            XCTAssertEqual($0 as? DefinitionError, .nothingHeld)
+        }
+    }
+
+    func testAHeldSetChangedOnDiskIsDiscardedNeverInstalled() throws {
+        let root = try makeTempDir()
+        let held = root.appendingPathComponent("clamav/held")
+        func holdOne() throws -> DefinitionStore {
+            let store = DefinitionStore(root: root)
+            let (dir, hashes) = try makeDownload(["daily.cvd": "first"])
+            XCTAssertThrowsError(try store.install(manifest: DefinitionManifest(source: "clamav", version: "1", files: hashes),
+                                                   from: dir, corpusCheck: { _ in ["/Applications/A.app"] }))
+            return store
+        }
+
+        var store = try holdOne()
+        try Data("swapped".utf8).write(to: held.appendingPathComponent("daily.cvd"))
+        XCTAssertThrowsError(try store.releaseHeld(source: "clamav")) {
+            guard case .hashMismatch(let file, _, _)? = $0 as? DefinitionError else {
+                return XCTFail("expected hashMismatch, got \($0)")
+            }
+            XCTAssertEqual(file, "daily.cvd")
+        }
+        XCTAssertFalse(fm.fileExists(atPath: store.currentDirectory(source: "clamav").path))
+        XCTAssertNil(store.heldInstall(source: "clamav"))
+        XCTAssertFalse(fm.fileExists(atPath: held.path))
+
+        store = try holdOne()
+        try Data("echo".utf8).write(to: held.appendingPathComponent("extra.sh"))
+        XCTAssertThrowsError(try store.releaseHeld(source: "clamav")) {
+            XCTAssertEqual($0 as? DefinitionError, .unexpectedFile("extra.sh"))
+        }
+        XCTAssertFalse(fm.fileExists(atPath: store.currentDirectory(source: "clamav").path))
+
+        store = try holdOne()
+        try fm.removeItem(at: held.appendingPathComponent("daily.cvd"))
+        XCTAssertThrowsError(try store.releaseHeld(source: "clamav")) {
+            XCTAssertEqual($0 as? DefinitionError, .missingFile("daily.cvd"))
+        }
+        XCTAssertFalse(fm.fileExists(atPath: store.currentDirectory(source: "clamav").path))
+    }
+
+    func testOnlyAFirstInstallThatFinishedItsTestIsHeld() throws {
+        let root = try makeTempDir()
+        let store = DefinitionStore(root: root)
+        // A test that errors or times out holds nothing.
+        let (a, ha) = try makeDownload(["daily.cvd": "a"])
+        XCTAssertThrowsError(try store.install(manifest: DefinitionManifest(source: "clamav", version: "1", files: ha), from: a,
+            corpusCheck: { _ in throw EngineError.failed(tool: "clamscan", exitCode: -1, stderr: "timed out after 3600s") }))
+        XCTAssertNil(store.heldInstall(source: "clamav"))
+        // Files that don't match their fingerprints hold nothing.
+        let (b, _) = try makeDownload(["daily.cvd": "b"])
+        XCTAssertThrowsError(try store.install(
+            manifest: DefinitionManifest(source: "clamav", version: "2", files: ["daily.cvd": String(repeating: "0", count: 64)]),
+            from: b, corpusCheck: { _ in ["/Applications/A.app"] }))
+        XCTAssertNil(store.heldInstall(source: "clamav"))
+        // An update that flags apps is discarded as before. Only a first install is held.
+        let (c, hc) = try makeDownload(["daily.cvd": "c"])
+        try store.install(manifest: DefinitionManifest(source: "clamav", version: "3", files: hc), from: c, corpusCheck: { _ in [] })
+        let (d, hd) = try makeDownload(["daily.cvd": "d"])
+        XCTAssertThrowsError(try store.install(manifest: DefinitionManifest(source: "clamav", version: "4", files: hd), from: d,
+                                               corpusCheck: { _ in ["/Applications/A.app"] }))
+        XCTAssertNil(store.heldInstall(source: "clamav"))
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("clamav/held").path))
+        XCTAssertEqual(store.currentManifest(source: "clamav")?.version, "3")
+    }
+
+    func testAPassingInstallDiscardsAHeldSet() throws {
+        let root = try makeTempDir()
+        let store = DefinitionStore(root: root)
+        let (a, ha) = try makeDownload(["daily.cvd": "a"])
+        XCTAssertThrowsError(try store.install(manifest: DefinitionManifest(source: "clamav", version: "1", files: ha), from: a,
+                                               corpusCheck: { _ in ["/Applications/A.app"] }))
+        XCTAssertNotNil(store.heldInstall(source: "clamav"))
+        let (b, hb) = try makeDownload(["daily.cvd": "b"])
+        try store.install(manifest: DefinitionManifest(source: "clamav", version: "2", files: hb), from: b, corpusCheck: { _ in [] })
+        XCTAssertEqual(store.currentManifest(source: "clamav")?.version, "2")
+        XCTAssertNil(store.heldInstall(source: "clamav"))
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("clamav/held").path))
+        XCTAssertThrowsError(try store.releaseHeld(source: "clamav")) {
+            XCTAssertEqual($0 as? DefinitionError, .nothingHeld)
+        }
+    }
+
+    func testReleaseIsRefusedOnceASetIsInUse() throws {
+        let root = try makeTempDir()
+        let store = DefinitionStore(root: root)
+        let (a, ha) = try makeDownload(["daily.cvd": "a"])
+        XCTAssertThrowsError(try store.install(manifest: DefinitionManifest(source: "clamav", version: "1", files: ha), from: a,
+                                               corpusCheck: { _ in ["/Applications/A.app"] }))
+        // A set reaches current some other way, such as a crash recovery.
+        let current = store.currentDirectory(source: "clamav")
+        try fm.createDirectory(at: current, withIntermediateDirectories: true)
+        XCTAssertThrowsError(try store.releaseHeld(source: "clamav")) {
+            XCTAssertEqual($0 as? DefinitionError, .alreadyHaveDefinitions)
+        }
+        XCTAssertNil(store.heldInstall(source: "clamav"))
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: current.path), [], "the set in use is left alone")
+    }
+
     func testUnsafeFileNamesRejected() {
         for bad in ["", ".", "..", "../x", "a/b", ".hidden", "manifest.json", "a\\b"] {
             XCTAssertFalse(DefinitionStore.isSafeFileName(bad), bad)

@@ -26,12 +26,15 @@ public struct HelperStatus: Codable, Equatable, Sendable {
     /// Why protection is incomplete, in plain words. Empty when everything ran.
     /// Optional so an older helper's reply still decodes.
     public var problems: [String]?
+    /// A first definitions set held because it flagged apps on this Mac, waiting for the person.
+    /// Optional so an older helper's reply still decodes.
+    public var heldDefinitions: HeldDefinitionsSummary?
 
     public init(mark: MarkState, accessibilityLabel: String, fullDiskAccess: Bool?, lastQuickScan: Date?,
                 lastFullScan: Date?, lastDefinitionsUpdate: Date?, definitionsVersion: String?,
                 scanProgress: Double?, scanPaused: Bool, findings: [Finding], startupItems: [StartupItem],
                 posture: [PostureResult], recentActivity: [ActivityEntry], settings: ScanSettings,
-                problems: [String]?) {
+                problems: [String]?, heldDefinitions: HeldDefinitionsSummary? = nil) {
         self.mark = mark
         self.accessibilityLabel = accessibilityLabel
         self.fullDiskAccess = fullDiskAccess
@@ -47,6 +50,19 @@ public struct HelperStatus: Codable, Equatable, Sendable {
         self.recentActivity = recentActivity
         self.settings = settings
         self.problems = problems
+        self.heldDefinitions = heldDefinitions
+    }
+}
+
+/// What the app shows before the person decides whether to install held definitions.
+public struct HeldDefinitionsSummary: Codable, Equatable, Sendable {
+    /// The programs the held set flagged, in full.
+    public var flagged: [String]
+    public var heldAt: Date
+
+    public init(flagged: [String], heldAt: Date) {
+        self.flagged = flagged
+        self.heldAt = heldAt
     }
 }
 
@@ -78,6 +94,9 @@ public struct ActivityEntry: Codable, Equatable, Identifiable, Sendable {
     func quarantineRecords(reply: @escaping (Data?, String?) -> Void)
     func restore(recordID: String, reply: @escaping (String?) -> Void)
     func updateDefinitions(reply: @escaping (String?) -> Void)
+    /// Second step of installing a held first definitions set. The app must have listed what the
+    /// set flagged and been confirmed. The helper checks every file's fingerprint again first.
+    func releaseHeldDefinitions(confirmed: Bool, reply: @escaping (String?) -> Void)
     /// JSON-encoded ScanSettings.
     func updateSettings(_ data: Data, reply: @escaping (String?) -> Void)
 }

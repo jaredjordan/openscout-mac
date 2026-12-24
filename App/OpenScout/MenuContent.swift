@@ -18,6 +18,12 @@ struct MenuContent: View {
         case .unprotected where status == nil:
             Text("The background helper isn't running")
             Button("Set Up OpenScout…") { openWindow(id: "setup") }
+        case .unprotected where status?.heldDefinitions != nil:
+            Text("ClamAV definitions are held: they flagged \(status?.heldDefinitions?.flagged.count ?? 0) of your apps")
+            Button("Review Held Definitions…") {
+                model.requestedSection = .overview
+                openWindow(id: "main")
+            }
         case .unprotected:
             ForEach(status?.problems ?? [], id: \.self) { Text($0) }
             if status?.problems?.isEmpty ?? true { Text("Protection is incomplete") }

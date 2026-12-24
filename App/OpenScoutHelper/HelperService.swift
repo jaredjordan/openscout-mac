@@ -305,6 +305,11 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
                 store.update { $0.lastDefinitionsUpdate = Date() }
                 return nil
             }
+            // The same first set is already waiting for the person. Testing it again would only
+            // hold it again.
+            if definitions.isHeld(source: "clamav", files: files) {
+                return Self.heldFirstInstallMessage
+            }
             let version = ISO8601DateFormatter().string(from: Date())
             // The programs each installed app runs, capped so the test stays bounded. Scanning every
             // file inside every app ran past its timeout on Macs with large apps, so no update was
@@ -334,6 +339,10 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
             }
             return nil
         } catch DefinitionError.corpusCheckFailed(let flagged) {
+            if definitions.heldInstall(source: "clamav") != nil {
+                store.log("Held OpenScout's first ClamAV definitions: they flagged \(flagged.count) of your apps")
+                return Self.heldFirstInstallMessage
+            }
             store.log("Held a ClamAV update: it flagged \(flagged.count) installed apps it didn't flag before")
             return "Update held for review"
         } catch EngineError.failed(tool: _, exitCode: _, stderr: let detail) {
@@ -359,6 +368,8 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
                                           scanProgress: progress, lastDefinitionsUpdate: state.lastDefinitionsUpdate,
                                           enginesHealthy: problems.isEmpty)
             let mark = ProtectionState.mark(for: inputs, now: Date())
+            let held = definitions.heldInstall(source: "clamav")
+                .map { HeldDefinitionsSummary(flagged: $0.flagged, heldAt: $0.heldAt) }
             return HelperStatus(mark: mark,
                                 accessibilityLabel: ProtectionState.accessibilityLabel(for: mark, inputs: inputs),
                                 fullDiskAccess: fda, lastQuickScan: state.lastQuickScan, lastFullScan: state.lastFullScan,
@@ -368,7 +379,8 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
                                 startupItems: state.startupBaseline, posture: lastPosture,
                                 recentActivity: Array(state.activity.suffix(20).reversed()),
                                 settings: state.settings,
-                                problems: problems)
+                                problems: problems,
+                                heldDefinitions: held)
         }
     }
 
@@ -486,5 +498,34 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
             return reply("Definitions were checked less than an hour ago. ClamAV blocks clients that check more often.")
         }
         work.async { [weak self] in reply(self?.refreshClamAV()) }
+    }
+
+    static let heldFirstInstallMessage =
+        "ClamAV definitions are held because they flagged some of your apps. Review them in OpenScout."
+
+    func releaseHeldDefinitions(confirmed: Bool, reply: @escaping (String?) -> Void) {
+        guard confirmed else { return reply("Installing held definitions needs confirmation") }
+        work.async { [weak self] in
+            guard let self else { return reply("The helper is shutting down") }
+            do {
+                let held = try self.definitions.releaseHeld(source: "clamav")
+                self.store.update {
+                    $0.lastDefinitionsUpdate = Date()
+                    $0.activity.append(ActivityEntry(
+                        text: "Installed held ClamAV definitions after your review (\(held.flagged.count) apps flagged)"))
+                }
+                self.selfTestEngine()
+                // What the set flagged becomes ordinary findings, so each one can be allowed,
+                // quarantined or reported like any other.
+                self.scanService().scan(paths: held.flagged).findings.forEach(self.record)
+                reply(nil)
+            } catch DefinitionError.nothingHeld {
+                reply("There are no held definitions to install")
+            } catch DefinitionError.alreadyHaveDefinitions {
+                reply("Definitions are already installed, so the held set was discarded")
+            } catch {
+                reply("Couldn't install the held definitions, so they were discarded: \(error)")
+            }
+        }
     }
 }

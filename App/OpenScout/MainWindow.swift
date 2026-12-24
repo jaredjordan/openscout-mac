@@ -56,6 +56,12 @@ struct MainWindow: View {
         .onChange(of: model.selectedFindingID) { _, id in
             if id != nil { selection = .findings }
         }
+        .onChange(of: model.requestedSection) { _, section in
+            if let section { selection = section; model.requestedSection = nil }
+        }
+        .onAppear {
+            if let section = model.requestedSection { selection = section; model.requestedSection = nil }
+        }
     }
 
     private func badge(for item: SidebarItem) -> Int {
@@ -69,9 +75,25 @@ struct MainWindow: View {
 
 struct OverviewView: View {
     @EnvironmentObject var model: AppModel
+    @State private var confirmingHeldInstall = false
 
     var body: some View {
         Form {
+            if let held = model.status?.heldDefinitions {
+                Section {
+                    Text("OpenScout downloaded its first ClamAV definitions and tested them against the apps on this Mac. They flagged the programs below, so they weren't installed, and ClamAV isn't scanning yet.")
+                    ForEach(held.flagged, id: \.self) { path in
+                        Text(model.display(path)).font(.callout.monospaced()).textSelection(.enabled)
+                    }
+                    Text("A new set that flags a well-known app is usually a false alarm, but it can also be real malware. Installing them turns on ClamAV scanning and lists each flagged program as a finding, where you can allow, quarantine or report it. Nothing is deleted.")
+                        .foregroundStyle(.secondary)
+                    Button("Install Definitions…") { confirmingHeldInstall = true }
+                } header: {
+                    Text("Definitions held for your review")
+                } footer: {
+                    Text("Held \(held.heldAt.formatted(date: .abbreviated, time: .shortened))")
+                }
+            }
             Section("Protection") {
                 LabeledContent("Status", value: model.mark.headline)
                 LabeledContent("Full Disk Access", value: describe(model.status?.fullDiskAccess))
@@ -94,6 +116,15 @@ struct OverviewView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Overview")
+        .confirmationDialog("Install the held ClamAV definitions?",
+                            isPresented: $confirmingHeldInstall, titleVisibility: .visible) {
+            Button("Install and List \(model.status?.heldDefinitions?.flagged.count ?? 0) as Findings", role: .destructive) {
+                model.releaseHeldDefinitionsConfirmed()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Each file is checked against its fingerprint again first. The flagged programs stay where they are until you act on each finding.")
+        }
     }
 
     private func title(_ check: PostureCheckID) -> String {

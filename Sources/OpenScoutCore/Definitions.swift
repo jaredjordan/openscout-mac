@@ -21,6 +21,24 @@ public enum DefinitionError: Error, Equatable {
     case hashMismatch(file: String, expected: String, actual: String)
     case corpusCheckFailed(newlyFlagged: [String])
     case nothingToRollBack
+    case nothingHeld
+    case alreadyHaveDefinitions
+}
+
+/// A first definitions set whose test flagged apps on this Mac. Every file matched its
+/// fingerprint and the test finished, so the only thing between this set and use is a person's
+/// decision. Kept in `<root>/<source>/held`, with this record beside it in `held.json`.
+public struct HeldDefinitions: Codable, Equatable, Sendable {
+    public var manifest: DefinitionManifest
+    /// What the set flagged, so the person can see it before deciding.
+    public var flagged: [String]
+    public var heldAt: Date
+
+    public init(manifest: DefinitionManifest, flagged: [String], heldAt: Date = Date()) {
+        self.manifest = manifest
+        self.flagged = flagged
+        self.heldAt = heldAt
+    }
 }
 
 /// Five steps, every update: verify, test against a clean corpus, swap, keep the previous set,
@@ -29,6 +47,7 @@ public enum DefinitionError: Error, Equatable {
 ///     <root>/<source>/current    in use
 ///     <root>/<source>/previous   one-click rollback
 ///     <root>/<source>/staging    being verified
+///     <root>/<source>/held       a first set that flagged installed apps, waiting for a person
 public final class DefinitionStore: @unchecked Sendable {
     public let root: URL
     private let fileManager: FileManager
@@ -65,6 +84,7 @@ public final class DefinitionStore: @unchecked Sendable {
                         corpusCheck: (URL) throws -> Set<String>) throws {
         lock.lock(); defer { lock.unlock() }
         let staging = dir(manifest.source, "staging")
+        let isFirstInstall = !fileManager.fileExists(atPath: dir(manifest.source, "current").path)
         try? fileManager.removeItem(at: staging)
         try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
 
@@ -94,6 +114,11 @@ public final class DefinitionStore: @unchecked Sendable {
             guard newlyFlagged.isEmpty else {
                 throw DefinitionError.corpusCheckFailed(newlyFlagged: newlyFlagged.sorted())
             }
+        } catch DefinitionError.corpusCheckFailed(let flagged) where isFirstInstall {
+            // With no set in use, the Mac has no ClamAV engine until a person decides. Keep this
+            // verified, fully tested set so they can install it after seeing what it flagged.
+            hold(staging: staging, record: HeldDefinitions(manifest: manifest, flagged: flagged))
+            throw DefinitionError.corpusCheckFailed(newlyFlagged: flagged)
         } catch {
             try? fileManager.removeItem(at: staging)
             throw error
@@ -115,6 +140,88 @@ public final class DefinitionStore: @unchecked Sendable {
             }
             throw error
         }
+        // A set that passed its test supersedes one waiting for a person.
+        discardHeldLocked(source: manifest.source)
+    }
+
+    /// The first set waiting for a person, if there is one.
+    public func heldInstall(source: String) -> HeldDefinitions? {
+        lock.lock(); defer { lock.unlock() }
+        return heldLocked(source: source)
+    }
+
+    /// True when exactly these files are already held, so a retry needn't test them again.
+    public func isHeld(source: String, files: [String: String]) -> Bool {
+        guard !files.isEmpty, let held = heldInstall(source: source) else { return false }
+        return held.manifest.files == files
+    }
+
+    /// Puts the held first set in use. Call only after the person has seen what it flagged and
+    /// confirmed. Every file is checked against its fingerprint again first, and a set that
+    /// fails that check is discarded, never used. Only a first install can be released: once a
+    /// set is in use, an update that flags apps is discarded as before.
+    @discardableResult
+    public func releaseHeld(source: String) throws -> HeldDefinitions {
+        lock.lock(); defer { lock.unlock() }
+        guard let held = heldLocked(source: source) else { throw DefinitionError.nothingHeld }
+        let current = dir(source, "current")
+        guard !fileManager.fileExists(atPath: current.path) else {
+            discardHeldLocked(source: source)
+            throw DefinitionError.alreadyHaveDefinitions
+        }
+        let heldDir = dir(source, "held")
+        do {
+            let present = Set(try fileManager.contentsOfDirectory(atPath: heldDir.path))
+            for name in present where name != "manifest.json" && held.manifest.files[name] == nil {
+                throw DefinitionError.unexpectedFile(name)
+            }
+            for (name, expected) in held.manifest.files.sorted(by: { $0.key < $1.key }) {
+                guard Self.isSafeFileName(name) else { throw DefinitionError.invalidFileName(name) }
+                let file = heldDir.appendingPathComponent(name)
+                guard fileManager.fileExists(atPath: file.path) else { throw DefinitionError.missingFile(name) }
+                let actual = try Hashing.sha256(fileAt: file)
+                guard actual == expected.lowercased() else {
+                    throw DefinitionError.hashMismatch(file: name, expected: expected, actual: actual)
+                }
+            }
+            try JSONEncoder.openScout.encode(held.manifest)
+                .write(to: heldDir.appendingPathComponent("manifest.json"), options: .atomic)
+            try fileManager.moveItem(at: heldDir, to: current)
+        } catch {
+            discardHeldLocked(source: source)
+            throw error
+        }
+        try? fileManager.removeItem(at: heldRecord(source))
+        return held
+    }
+
+    /// Throws away a held set without using it.
+    public func discardHeld(source: String) {
+        lock.lock(); defer { lock.unlock() }
+        discardHeldLocked(source: source)
+    }
+
+    private func hold(staging: URL, record: HeldDefinitions) {
+        let source = record.manifest.source
+        discardHeldLocked(source: source)
+        do {
+            try fileManager.moveItem(at: staging, to: dir(source, "held"))
+            try JSONEncoder.openScout.encode(record).write(to: heldRecord(source), options: .atomic)
+        } catch {
+            try? fileManager.removeItem(at: staging)
+            discardHeldLocked(source: source)
+        }
+    }
+
+    private func heldLocked(source: String) -> HeldDefinitions? {
+        guard fileManager.fileExists(atPath: dir(source, "held").path),
+              let data = try? Data(contentsOf: heldRecord(source)) else { return nil }
+        return try? JSONDecoder.openScout.decode(HeldDefinitions.self, from: data)
+    }
+
+    private func discardHeldLocked(source: String) {
+        try? fileManager.removeItem(at: dir(source, "held"))
+        try? fileManager.removeItem(at: heldRecord(source))
     }
 
     /// After a crash between the two renames of a swap, `current` can be missing while
@@ -150,8 +257,16 @@ public final class DefinitionStore: @unchecked Sendable {
     }
 
     private func dir(_ source: String, _ slot: String) -> URL {
+        sourceRoot(source).appendingPathComponent(slot, isDirectory: true)
+    }
+
+    private func heldRecord(_ source: String) -> URL {
+        sourceRoot(source).appendingPathComponent("held.json", isDirectory: false)
+    }
+
+    private func sourceRoot(_ source: String) -> URL {
         let safe = source.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
-        return root.appendingPathComponent(safe, isDirectory: true).appendingPathComponent(slot, isDirectory: true)
+        return root.appendingPathComponent(safe, isDirectory: true)
     }
 }
 

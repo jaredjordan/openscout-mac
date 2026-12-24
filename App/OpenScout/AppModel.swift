@@ -11,6 +11,8 @@ final class AppModel: ObservableObject {
     @Published var lastError: String?
     @Published var hidePaths = false
     @Published var selectedFindingID: Finding.ID?
+    /// Set to open the main window on a section, for example from the menu.
+    @Published var requestedSection: SidebarItem?
     private var lastGoodStatus = Date.distantPast
 
     private var connection: NSXPCConnection?
@@ -119,6 +121,11 @@ final class AppModel: ObservableObject {
     /// Only call after the confirmation dialog.
     func allowConfirmed(_ finding: Finding) {
         helper()?.allow(findingID: finding.id.uuidString, confirmed: true) { [weak self] in self?.handle($0) }
+    }
+
+    /// Only call after the confirmation dialog, which lists what the held set flagged.
+    func releaseHeldDefinitionsConfirmed() {
+        helper()?.releaseHeldDefinitions(confirmed: true) { [weak self] in self?.handle($0) }
     }
 
     func restore(_ record: QuarantineRecord) {

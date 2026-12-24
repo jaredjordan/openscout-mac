@@ -183,6 +183,13 @@ final class RoundTwoTests: XCTestCase {
         let withLocator = zip.deletingLastPathComponent().appendingPathComponent("locator.zip")
         try located.write(to: withLocator)
         XCTAssertTrue(ArchiveInspector.hasEntry(atPath: withLocator.path, largerThan: 512 * 1024 * 1024))
+        // A zip with a comment after its end record is still found.
+        var commented = try Data(contentsOf: big)
+        commented[commented.count - 2] = 10
+        commented.append(Data("a comment!".utf8))
+        let withComment = zip.deletingLastPathComponent().appendingPathComponent("comment.zip")
+        try commented.write(to: withComment)
+        XCTAssertTrue(ArchiveInspector.hasEntry(atPath: withComment.path, largerThan: 512 * 1024 * 1024))
         let notZip = zip.deletingLastPathComponent().appendingPathComponent("plain.txt")
         try Data("PK but not a zip".utf8).write(to: notZip)
         XCTAssertFalse(ArchiveInspector.hasEntry(atPath: notZip.path, largerThan: 0))

@@ -15,14 +15,24 @@ public enum ArchiveInspector {
         // The directory is found from the end, the way ClamAV and unzip do, so a zip with other
         // data in front of it (a self-extracting archive, or padding) is still read.
         guard let size = try? handle.seekToEnd(), size >= 22 else { return false }
-        // The end-of-directory record sits in the last 22 bytes plus an optional comment.
-        let tailLength = min(size, 22 + 65_535)
-        guard (try? handle.seek(toOffset: size - tailLength)) != nil,
-              let tail = try? handle.read(upToCount: Int(tailLength)), tail.count >= 22 else { return false }
+        // The end-of-directory record sits in the last 22 bytes plus an optional comment. Every
+        // scanned file comes through here, so the last 22 bytes are read first, and the longer
+        // search for a zip with a comment is only done for files that look like zips.
+        let signature = Data([0x50, 0x4B, 0x05, 0x06])
+        var tailLength: UInt64 = 22
+        guard (try? handle.seek(toOffset: size - 22)) != nil,
+              var tail = try? handle.read(upToCount: 22), tail.count == 22 else { return false }
+        if tail.prefix(4) != signature {
+            guard size > 22, looksLikeZip(path: path, handle: handle) else { return false }
+            tailLength = min(size, 22 + 65_535)
+            guard (try? handle.seek(toOffset: size - tailLength)) != nil,
+                  let longer = try? handle.read(upToCount: Int(tailLength)), longer.count >= 22 else { return false }
+            tail = longer
+        }
+        guard let found = tail.subdata(in: 0..<(tail.count - 18)).range(of: signature, options: .backwards)
+        else { return false }
         let bytes = [UInt8](tail)
-        guard let eocd = stride(from: bytes.count - 22, through: 0, by: -1).first(where: {
-            bytes[$0] == 0x50 && bytes[$0 + 1] == 0x4B && bytes[$0 + 2] == 0x05 && bytes[$0 + 3] == 0x06
-        }) else { return false }
+        let eocd = found.lowerBound
         let directorySize = UInt64(u32(bytes, eocd + 12))
         let recordedOffset = UInt64(u32(bytes, eocd + 16))
         // 0xFFFFFFFF means the real values are in a zip64 record: only archives past 4 GB use it.
@@ -50,6 +60,17 @@ public enum ArchiveInspector {
             at += 46 + Int(u16(dir, at + 28)) + Int(u16(dir, at + 30)) + Int(u16(dir, at + 32))
         }
         return false
+    }
+
+    static let zipExtensions: Set<String> = [
+        "zip", "jar", "war", "ear", "apk", "aab", "aar", "ipa", "xpi", "crx", "epub", "nupkg", "whl",
+        "docx", "xlsx", "pptx", "odt", "ods", "odp", "vsix", "appx", "msix",
+    ]
+
+    private static func looksLikeZip(path: String, handle: FileHandle) -> Bool {
+        if zipExtensions.contains(URL(fileURLWithPath: path).pathExtension.lowercased()) { return true }
+        guard (try? handle.seek(toOffset: 0)) != nil, let head = try? handle.read(upToCount: 2) else { return false }
+        return head == Data([0x50, 0x4B])
     }
 
     private static func u16(_ b: [UInt8], _ i: Int) -> UInt16 { UInt16(b[i]) | UInt16(b[i + 1]) << 8 }

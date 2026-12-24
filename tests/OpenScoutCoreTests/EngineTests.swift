@@ -15,7 +15,7 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(matches.map(\.ruleID), ["Osx.Trojan.Agent-12345", "Osx.Adware.Pirrit"])
     }
 
-    func testClamAVExitCodesAndArguments() {
+    func testClamAVExitCodesAndArguments() throws {
         let runner = FakeRunner()
         let engine = ClamAVEngine(clamscanPath: "/opt/clamscan", databaseDirectory: "/db", runner: runner)
         runner.results["/opt/clamscan"] = CommandResult(exitCode: 0, stdout: "")
@@ -31,8 +31,14 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(engine.scan(paths: []), EngineScanResult())
 
         // OpenScout walks folders itself (OS-BUG-015), so clamscan is never asked to.
-        _ = engine.scan(paths: ["/Applications"], recursive: true)
+        // A unit test never walks a real system folder: /Applications on a Mac holds hundreds of
+        // thousands of files (OS-BUG-020).
+        let folder = try makeTempDir()
+        try Data("x".utf8).write(to: folder.appendingPathComponent("a.txt"))
+        runner.results["/opt/clamscan"] = CommandResult(exitCode: 0, stdout: "")
+        _ = engine.scan(paths: [folder.path], recursive: true)
         XCTAssertFalse(runner.calls.last?.1.contains("--recursive") == true)
+        XCTAssertEqual(runner.calls.last?.1.last, folder.path + "/a.txt")
     }
 
     func testClamAVKeepsDetectionsWhenAnotherFileFails() {

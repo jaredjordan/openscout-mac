@@ -68,7 +68,9 @@ public enum Notifier {
     public static let reviewAction = NotificationRouting.reviewAction
 
     public static func registerCategories() {
-        let quarantine = UNNotificationAction(identifier: quarantineAction, title: "Quarantine", options: [])
+        // Quarantine moves a file, so it needs the Mac unlocked. It can be undone from the app.
+        let quarantine = UNNotificationAction(identifier: quarantineAction, title: "Quarantine",
+                                              options: [.authenticationRequired, .destructive])
         let review = UNNotificationAction(identifier: reviewAction, title: "Review", options: [.foreground])
         let category = UNNotificationCategory(identifier: findingCategory, actions: [quarantine, review],
                                               intentIdentifiers: [], options: [])

@@ -19,8 +19,8 @@ public enum DefinitionMessages {
     /// What the status and the log say when an update is discarded because it flagged apps
     /// that the definitions in use don't flag. Nothing is kept, so nothing is offered for review.
     public static func discardedUpdate(flaggedCount: Int) -> (status: String, log: String) {
-        ("ClamAV update not installed: it flagged apps the definitions in use don't",
-         "Didn't install a ClamAV update: it flagged \(flaggedCount) installed apps the definitions in use don't flag")
+        ("ClamAV update not installed. The current definitions stay in use.",
+         "Didn't install a ClamAV update: it flagged \(flaggedCount) installed apps the definitions in use don't flag. The current definitions stay in use.")
     }
 }
 
@@ -109,6 +109,9 @@ public enum StartupCheck {
             let info = item.program.map(signature)
             let identity = programIdentity(item, info)
             if allowed.programIdentity != nil && allowed.programIdentity == identity { continue }
+            // A check that didn't finish, or a program that's missing for a moment (for example
+            // mid-update), says nothing about a swap. It's checked again on the next tick.
+            if StartupApproval.isInconclusive(identity: identity, signature: info) { continue }
             if allowed.programIdentity == nil {
                 // Allowed before OpenScout kept the program, so it's shown once to be allowed again.
                 var finding = FindingBuilder.finding(forNewStartupItem: item, signature: info, now: now)
@@ -120,7 +123,11 @@ public enum StartupCheck {
             }
         }
         // A startup file OpenScout can't read can't be checked, which is itself worth a look.
-        findings += scan.unreadable.map { FindingBuilder.finding(forUnreadableStartupItem: $0, now: now) }
+        for path in scan.unreadable {
+            let token = StartupApproval.unreadableToken(path: path)
+            if allowStore.isAllowed(path: path, sha256: token) { continue }
+            findings.append(FindingBuilder.finding(forUnreadableStartupItem: path, sha256: token, now: now))
+        }
         return Result(findings: findings, logLines: [])
     }
 }
@@ -131,7 +138,8 @@ public enum StartupApproval {
     /// A validly signed program is known by its developer and signing identifier, which stay the
     /// same across that developer's signed updates. Anything else is known by its exact bytes.
     public static func programIdentity(item: StartupItem, signature: SignatureInfo?) -> String? {
-        guard let program = item.program else { return nil }
+        // launchd runs nothing for an item with no program, so there's nothing to swap.
+        guard let program = item.program else { return "no-program" }
         if let info = signature, info.isSigned, let identifier = info.identifier {
             if let team = info.teamID { return "team:\(team):\(identifier)" }
             if let authority = info.authority { return "signer:\(authority):\(identifier)" }
@@ -140,6 +148,17 @@ public enum StartupApproval {
             return "unreadable:\(program)"
         }
         return "sha256:\(hash)"
+    }
+
+    static func isInconclusive(identity: String?, signature: SignatureInfo?) -> Bool {
+        identity == nil || identity?.hasPrefix("unreadable:") == true
+            || signature?.problem == SignatureInfo.timedOutProblem
+    }
+
+    /// What Allow remembers about a startup file OpenScout can't parse: its bytes when it can
+    /// read them, or a fixed marker when it can't read the file at all.
+    public static func unreadableToken(path: String) -> String {
+        (try? Hashing.sha256(fileAt: URL(fileURLWithPath: path))) ?? "unreadable"
     }
 }
 

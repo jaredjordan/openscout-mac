@@ -414,14 +414,15 @@ public enum FindingBuilder {
             foundAt: now)
     }
 
-    public static func finding(forUnreadableStartupItem path: String, now: Date = Date()) -> Finding {
+    public static func finding(forUnreadableStartupItem path: String, sha256: String? = nil,
+                               now: Date = Date()) -> Finding {
         let name = URL(fileURLWithPath: path).lastPathComponent
         return Finding(
             title: "Couldn't read startup item \(name)",
             summary: "\(name) is in a folder macOS starts programs from, but OpenScout couldn't read it, so it hasn't been checked.",
             recommendation: "Recommended: Review it. Quarantine it if you don't recognize it.",
             severity: .medium,
-            evidence: Evidence(path: path, engine: .startupWatcher, ruleID: "OS-STARTUP-0006",
+            evidence: Evidence(path: path, sha256: sha256, engine: .startupWatcher, ruleID: "OS-STARTUP-0006",
                                matchDetail: "Unreadable or not a valid startup item"),
             foundAt: now)
     }
@@ -445,7 +446,9 @@ public enum FindingBuilder {
         let unsigned = signature?.isSigned == false
         let suspicious = item.programInSuspiciousLocation
         let severity: Severity = (unsigned && suspicious) ? .high : (unsigned || suspicious) ? .medium : .low
-        let title = unsigned ? "Unsigned startup item" : "New startup item"
+        let timedOut = signature?.problem == SignatureInfo.timedOutProblem
+        let title = timedOut ? "Startup item OpenScout couldn't verify"
+            : unsigned ? "Unsigned startup item" : "New startup item"
         var summary = "\(item.label) will run \(item.program ?? "a program") "
         summary += item.runAtLoad || item.keepAlive ? "every time you log in." : "when launchd starts it."
         if unsigned { summary += signature?.problem.map { " It isn't validly signed: \($0)." } ?? " Nobody signed it." }

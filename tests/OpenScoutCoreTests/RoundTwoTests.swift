@@ -168,6 +168,12 @@ final class RoundTwoTests: XCTestCase {
         try writeZip(at: zip, entryName: "inner.bin", uncompressedSize: 1_000)
         XCTAssertFalse(ArchiveInspector.hasEntry(atPath: zip.path, largerThan: 512 * 1024 * 1024))
         XCTAssertTrue(ArchiveInspector.hasEntry(atPath: zip.path, largerThan: 999))
+        // Data in front of the zip, as in a self-extracting archive, doesn't hide the entry.
+        let padded = zip.deletingLastPathComponent().appendingPathComponent("padded.zip")
+        let big = zip.deletingLastPathComponent().appendingPathComponent("big.zip")
+        try writeZip(at: big, entryName: "inner.bin", uncompressedSize: 600_000_000)
+        try (Data(repeating: 0x41, count: 15) + Data(contentsOf: big)).write(to: padded)
+        XCTAssertTrue(ArchiveInspector.hasEntry(atPath: padded.path, largerThan: 512 * 1024 * 1024))
         let notZip = zip.deletingLastPathComponent().appendingPathComponent("plain.txt")
         try Data("PK but not a zip".utf8).write(to: notZip)
         XCTAssertFalse(ArchiveInspector.hasEntry(atPath: notZip.path, largerThan: 0))
@@ -179,6 +185,33 @@ final class RoundTwoTests: XCTestCase {
             scan: StartupScanResult(items: [], unreadable: ["/Library/LaunchAgents/odd.plist"]), baseline: [],
             allowStore: store, signature: { _ in SignatureInfo(isSigned: false) }, programIdentity: { _, _ in nil })
         XCTAssertEqual(result.findings.map(\.evidence.path), ["/Library/LaunchAgents/odd.plist"])
+    }
+
+    func testAnAllowedUnreadableStartupFileStaysAllowed() throws {
+        let path = "/Library/LaunchAgents/odd.plist"
+        let store = AllowStore(fileURL: try makeTempDir().appendingPathComponent("allow.json"))
+        try store.allow(AllowEntry(path: path, sha256: StartupApproval.unreadableToken(path: path), reason: "test"))
+        let result = StartupCheck.evaluate(
+            scan: StartupScanResult(items: [], unreadable: [path]), baseline: [], allowStore: store,
+            signature: { _ in SignatureInfo(isSigned: false) }, programIdentity: { _, _ in nil })
+        XCTAssertTrue(result.findings.isEmpty, "allowing it once is enough")
+    }
+
+    func testAnInconclusiveCheckDoesNotFlagAnAllowedItem() throws {
+        let store = try allowStore(programIdentity: "team:ABCDE12345:com.example.agent")
+        let timedOut = SignatureInfo(isSigned: false, problem: SignatureInfo.timedOutProblem)
+        for (info, identity) in [(timedOut, "sha256:abc"), (SignatureInfo(isSigned: false), "unreadable:/x")] {
+            let result = StartupCheck.evaluate(
+                scan: StartupScanResult(items: [item()], unreadable: []), baseline: [item()], allowStore: store,
+                signature: { _ in info }, programIdentity: { _, _ in identity })
+            XCTAssertTrue(result.findings.isEmpty, "\(identity): a check that didn't finish isn't a swap")
+        }
+    }
+
+    func testAnItemWithNoProgramCanBeAllowed() {
+        let noProgram = StartupItem(plistPath: "/p.plist", label: "x", program: nil, arguments: [],
+                                    runAtLoad: false, keepAlive: false, plistSHA256: "p")
+        XCTAssertEqual(StartupApproval.programIdentity(item: noProgram, signature: nil), "no-program")
     }
 
     // MARK: OS-BUG-015

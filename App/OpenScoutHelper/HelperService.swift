@@ -401,8 +401,8 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
 
     func startScan(kind: String, reply: @escaping (String?) -> Void) {
         guard let scanKind = ScanKind(rawValue: kind) else { return reply("Unknown scan kind") }
-        scans.start { [weak self] in self?.runScan(scanKind, userStarted: true) }
-        reply(nil)
+        let started = scans.start { [weak self] in self?.runScan(scanKind, userStarted: true) }
+        reply(started ? nil : "A scan is already running. Stop it first to start another.")
     }
 
     func pauseScan(reply: @escaping (String?) -> Void) {
@@ -486,7 +486,8 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
             let record = try quarantineStore.restore(id: id)
             // Restoring allows these exact bytes, so the same file isn't flagged again.
             try allowStore.allow(AllowEntry(path: record.originalPath, sha256: record.sha256,
-                                            reason: "Restored from quarantine"))
+                                            reason: "Restored from quarantine",
+                                            programIdentity: record.finding.evidence.programIdentity))
             store.log("Restored \(URL(fileURLWithPath: record.originalPath).lastPathComponent)")
             reply(nil)
         } catch {

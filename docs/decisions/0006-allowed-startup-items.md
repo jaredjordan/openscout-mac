@@ -25,6 +25,9 @@ The helper checks allowed items again on every 15-minute tick, not only when the
 
 - A developer can still ship a harmful update under their own signature, and it won't be flagged here. That's true of every signature-based allow, and the scan engines still scan the program.
 - A signed program whose signature check fails, or runs out of time, is remembered by its bytes for that check. If the check works again later, the identity changes back and the item is flagged once.
+- Only the program launchd starts is remembered. For an item that runs an interpreter such as /bin/sh, python or osascript, the script it's given can be swapped without changing the program. Covering the first argument too is a possible follow-up.
+- A check that doesn't finish, or a program that's missing for a moment (for example mid-update), is skipped until the next tick, so a real swap made to look like one of those waits 15 minutes longer. An update caught after its bytes changed but before its signature is valid again still raises a finding.
+- An older build from the same developer, with the same identifier, passes.
 - Each tick runs a signature check for every allowed startup item. That's a few codesign runs per item every 15 minutes.
 
 ## Alternatives
@@ -33,6 +36,7 @@ The helper checks allowed items again on every 15-minute tick, not only when the
 - Team ID only, without the identifier. Fewer alerts, but any program from the same developer could be swapped in.
 - Keep the old behavior and rely on scans. A scan only flags known malware, so a swapped program that isn't known yet passes.
 
-## Open question for the owner
+## Open questions for the owner
 
-Accept the rule above, or pick one of the alternatives.
+- Accept the rule above, or pick one of the alternatives.
+- Whether to also remember the script an interpreter item runs.

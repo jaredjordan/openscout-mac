@@ -12,8 +12,9 @@ public enum ArchiveInspector {
     public static func hasEntry(atPath path: String, largerThan limit: Int64) -> Bool {
         guard let handle = FileHandle(forReadingAtPath: path) else { return false }
         defer { try? handle.close() }
-        guard let head = try? handle.read(upToCount: 4), head == Data([0x50, 0x4B, 0x03, 0x04]),
-              let size = try? handle.seekToEnd(), size >= 22 else { return false }
+        // The directory is found from the end, the way ClamAV and unzip do, so a zip with other
+        // data in front of it (a self-extracting archive, or padding) is still read.
+        guard let size = try? handle.seekToEnd(), size >= 22 else { return false }
         // The end-of-directory record sits in the last 22 bytes plus an optional comment.
         let tailLength = min(size, 22 + 65_535)
         guard (try? handle.seek(toOffset: size - tailLength)) != nil,
@@ -23,9 +24,14 @@ public enum ArchiveInspector {
             bytes[$0] == 0x50 && bytes[$0 + 1] == 0x4B && bytes[$0 + 2] == 0x05 && bytes[$0 + 3] == 0x06
         }) else { return false }
         let directorySize = UInt64(u32(bytes, eocd + 12))
-        let directoryOffset = UInt64(u32(bytes, eocd + 16))
+        let recordedOffset = UInt64(u32(bytes, eocd + 16))
         // 0xFFFFFFFF means the real values are in a zip64 record: only archives past 4 GB use it.
-        if directorySize == 0xFFFF_FFFF || directoryOffset == 0xFFFF_FFFF { return true }
+        if directorySize == 0xFFFF_FFFF || recordedOffset == 0xFFFF_FFFF { return true }
+        // With data in front, offsets in the zip are short by that much. The directory ends where
+        // the end record starts, so its real start is worked out from there.
+        let eocdOffset = size - tailLength + UInt64(eocd)
+        guard directorySize <= eocdOffset else { return false }
+        let directoryOffset = eocdOffset - directorySize
         guard directoryOffset + directorySize <= size else { return false }
         let readLength = Int(min(directorySize, UInt64(maxDirectoryBytes)))
         guard (try? handle.seek(toOffset: directoryOffset)) != nil,

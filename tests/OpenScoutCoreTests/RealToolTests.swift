@@ -107,6 +107,13 @@ final class RealToolTests: XCTestCase {
             for path in [bundle] + (executable.map { [$0] } ?? []) {
                 let info = SignatureChecker().check(path: path)
                 print("SIGNATURE \(path): signed=\(info.isSigned) team=\(info.teamID ?? "-") problem=\(info.problem ?? "-")")
+                if !info.isSigned {
+                    // Show what Apple's tool says, strict and not, so the cause is in the log.
+                    for args in [["--verify", "--strict", "--verbose=4"], ["--verify", "--verbose=4"]] {
+                        let r = ProcessCommandRunner().run("/usr/bin/codesign", args + ["--", path], timeout: 120)
+                        print("CODESIGN \(args.joined(separator: " ")) \(path): exit=\(r.exitCode)\n\(r.stderr.prefix(2000))")
+                    }
+                }
                 XCTAssertTrue(info.isSigned, "\(path): \(info.problem ?? "not signed")")
                 XCTAssertNotNil(info.teamID, path)
                 checked += 1

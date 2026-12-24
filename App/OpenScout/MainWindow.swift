@@ -76,6 +76,9 @@ struct MainWindow: View {
 struct OverviewView: View {
     @EnvironmentObject var model: AppModel
     @State private var confirmingHeldInstall = false
+    /// The held set as it was when Install was pressed. The dialog installs this one, so a newer
+    /// set that arrives while the dialog is open is never installed on this confirmation.
+    @State private var heldUnderReview: HeldDefinitionsSummary?
 
     var body: some View {
         Form {
@@ -87,7 +90,10 @@ struct OverviewView: View {
                     }
                     Text("A new set that flags a well-known app is usually a false alarm, but it can also be real malware. Installing them turns on ClamAV scanning and lists each flagged program as a finding, where you can allow, quarantine or report it. Nothing is deleted.")
                         .foregroundStyle(.secondary)
-                    Button("Install Definitions…") { confirmingHeldInstall = true }
+                    Button("Install Definitions…") {
+                        heldUnderReview = model.status?.heldDefinitions
+                        confirmingHeldInstall = heldUnderReview != nil
+                    }
                 } header: {
                     Text("Definitions held for your review")
                 } footer: {
@@ -118,7 +124,7 @@ struct OverviewView: View {
         .navigationTitle("Overview")
         .confirmationDialog("Install the held ClamAV definitions?",
                             isPresented: $confirmingHeldInstall, titleVisibility: .visible) {
-            if let held = model.status?.heldDefinitions {
+            if let held = heldUnderReview {
                 Button("Install and List \(held.flagged.count) as Findings", role: .destructive) {
                     model.releaseHeldDefinitionsConfirmed(held)
                 }

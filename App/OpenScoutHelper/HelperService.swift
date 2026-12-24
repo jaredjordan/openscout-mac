@@ -26,6 +26,8 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
     private var userPaused = false
     private var scanCancelled = false
     private var lastPosture: [PostureResult] = []
+    /// When a Downloads scan last failed. Guarded by `control`.
+    private var lastDownloadFailure: Date?
 
     override init() {
         try? Paths.ensure()
@@ -144,6 +146,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         let report = scanService().scan(paths: files)
         report.findings.forEach(record)
         store.update { $0.downloadProblems = report.engineErrors }
+        if !report.engineErrors.isEmpty { control.lock(); lastDownloadFailure = Date(); control.unlock() }
         report.engineErrors.forEach { store.log("Scan problem: \($0)") }
         if report.isClean {
             for file in files where !report.skipped.contains(file) {
@@ -164,6 +167,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         scanPaused = false
         userPaused = false
         scanCancelled = false
+        let scanStarted = Date()
         control.unlock()
 
         let roots: [URL] = kind == .quick
@@ -200,7 +204,11 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
             setProgress(Double(index) / Double(max(files.count, 1)))
         }
         let cancelled = isCancelled()
-        control.lock(); scanProgress = nil; scanPaused = false; userPaused = false; control.unlock()
+        control.lock(); scanProgress = nil; scanPaused = false; userPaused = false
+        // Downloads are scanned on another queue. A failure there after this scan started is
+        // about a file this scan may never have seen, so it isn't cleared.
+        let downloadFailedSinceStart = lastDownloadFailure.map { $0 >= scanStarted } ?? false
+        control.unlock()
         let name = kind == .quick ? "Quick scan" : "Full scan"
         let uniqueProblems = Array(Set(problems)).sorted()
         store.update { state in
@@ -208,7 +216,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
             if !cancelled { state.lastScanProblems = uniqueProblems }
             // A finished scan that covered Downloads with every engine working clears an earlier
             // Downloads failure. Otherwise one failure stayed until the next download.
-            if !cancelled && uniqueProblems.isEmpty { state.downloadProblems = [] }
+            if !cancelled && uniqueProblems.isEmpty && !downloadFailedSinceStart { state.downloadProblems = [] }
             // A scan only counts as done when every engine ran. Otherwise it runs again.
             if !cancelled && uniqueProblems.isEmpty {
                 if kind == .quick { state.lastQuickScan = Date() } else { state.lastFullScan = Date() }

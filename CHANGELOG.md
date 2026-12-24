@@ -13,8 +13,8 @@ Fixes found in verification testing. See docs/VERIFICATION.md.
 - When one file in a batch is a detection, files in the same batch that couldn't be read are now listed as skipped and engine errors are reported. Before, both were dropped.
 - Programs with only an ad-hoc signature, or whose contents no longer match their signature, now count as not validly signed, and the finding says why.
 - A definitions set is now always loaded during its test, so a set ClamAV can't read fails its test even when there are no apps to test against.
-- Installing a held first definitions set now installs only the set you reviewed. If a newer set was held while you were reviewing, it waits for its own review.
-- A finished scan with no problems now clears an earlier Downloads scan failure from the status.
+- Installing a held first definitions set now installs only the set you reviewed. If a newer set was held while you were reviewing, even with the confirmation open, it waits for its own review.
+- A finished scan with no problems now clears an earlier Downloads scan failure from the status. A Downloads failure that happens while that scan runs is kept.
 - The full scan's skip list now matches whole folder names, so a folder whose name only starts the same way as a skipped one is still scanned.
 - When an update is discarded because it flagged apps, the status now says it wasn't installed and the current definitions stay in use. It used to say the update was held for review.
 - Fixed a race in reading system security status.

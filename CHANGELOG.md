@@ -4,6 +4,10 @@ Every change to OpenScout is listed here, including detections that were added o
 
 ## [Unreleased]
 
+## [0.1.0-alpha.3] - 2026-12-24
+
+Fixes found in the Mac smoke test.
+
 ### Fixed
 - The setup window now opens in front of other apps on first launch. It used to open behind them, so it was easy to miss.
 - Definitions now download on a standard Homebrew install. freshclam needs a config file that Homebrew doesn't create, so OpenScout now writes its own. Update failures now show in Recent Activity instead of failing silently.

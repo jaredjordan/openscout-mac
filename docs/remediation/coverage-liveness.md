@@ -11,6 +11,8 @@ Scope: A04 and focused A05/A09 repairs on the PR #39 audit baseline `8f4bd00a9b4
 - Startup directory-read failures are retained separately from malformed plists; inaccessible roots do not clear missed-event health or erase that root's baseline. Only explicitly optional absent standard roots are excluded.
 - Startup checks and download scans use separate bounded, coalescing workers. Pending-path overflow becomes an immediate degraded-health signal and a full Downloads rescan, rather than unbounded queuing or silent loss.
 - FSEvents creation/start failures are surfaced. Dropped/wrapped/rescan events trigger rechecks. A changed watched root remains degraded until monitoring is restarted.
+- Recovery captures each channel's problem generation before scanning. A later event loss, even with identical message text, survives completion of the older scan; only a subsequent complete scan can clear it. Monitor failures use separate keys and are not cleared by scan recovery.
+- Download scan failures publish a persisted optional generation alongside their problems in one StateStore update. Full/download recovery compares and clears at that same state boundary, so a failure arriving between scan completion and its state write cannot be erased by a stale timestamp snapshot.
 - Status reads a short cached definitions view, not `DefinitionStore.heldInstall` under the StateStore queue. Long definition validation no longer enters that direct lock dependency from status.
 - Allow/revoke publish in-memory changes only after their atomic file write succeeds.
 - Additive saved-state fields decode with defaults; unreadable/malformed original state is preserved rather than automatically overwritten. Persistence failures stay visible in protection problems. Encoder/decoder instances are no longer shared across call threads.
@@ -39,6 +41,10 @@ Winner challenge: retained gaps can keep the mark degraded until complete recove
 | testFailedRevokeWritePreservesPreviouslySavedAllow | AUDIT_A09_REVOKE_WRITE | Pass, saved authorization retained after failed revoke |
 
 `ScanCoverageTests` adds missing required root, explicit exclusion, absent optional root, interrupted coverage and enumeration cancellation checks. `CoalescingWorkTests` blocks a download worker while verifying an independent startup worker runs, and saturates a pending queue to verify one rescan plus an immediate health callback.
+
+`RecoveryProblemsTests` deterministically interleaves a scan-generation capture, a newer loss, and the older completion for both channels. It also checks a loss during an initially healthy scan and isolation of monitor/other-channel errors. These tests do not replace native FSEvents callback integration evidence.
+
+`DownloadRecoveryGenerationTests` publishes a newer download failure between scan start and its completion mutation, then verifies that the original recovery token cannot clear that failure. It covers complete/incomplete scans and optional-generation migration decisions; native persisted-state migration remains a separate gate.
 
 Local `git diff --check` passed. This workspace has no Swift compiler or macOS runtime, so **Swift and native behavioral verification are BLOCKED locally**. The root task's CI replay must establish the actual failing-before/passing-after result; this file deliberately does not claim it has run. Native helper state migration/write-failure and FSEvents tests remain required even after core unit tests pass.
 

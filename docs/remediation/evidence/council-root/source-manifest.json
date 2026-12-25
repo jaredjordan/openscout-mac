@@ -1,0 +1,9 @@
+{
+  "Sources/OpenScoutCore/ArchiveInspector.swift": "74299a9169ed352abc182e071f9bab6b0082b45d8dfe5773ebcc8a7022c359de",
+  "Sources/OpenScoutCore/Engines.swift": "541e132d72a2f787f098daa1294c8b5d9807993646a5c608acb5feb9c12a37c1",
+  "tests/OpenScoutCoreTests/ArchiveCoverageRegressionTests.swift": "99e3e6cb4aa64df92c8ba68becbc74ea81de3052346b466203570d18b65bdf09",
+  "scripts/check-regression-results.py": "9f15d874f40db4fa6d7133f810463250638a571265b02bdf79b7870464344d7c",
+  "scripts/verify-baseline-regressions.sh": "2ffcc3ef978ff196e89d8b1e2e1f9cb47b987412e2543ed4298f84896cfbc7ee",
+  "scripts/verify-release.sh": "f00128501105415c95470769c76b233b00a537afee1fccaa32585452a5a426f7",
+  "tests/python/test_baseline_evidence.py": "a1458ba0369a4f4117c5c461785747319969a89c43c14473997241a5c5945c17"
+}

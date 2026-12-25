@@ -1,0 +1,19 @@
+{
+  "github_repository": "jaredjordan/openscout-mac",
+  "github_run_id": "51859354684",
+  "github_run_attempt": "1",
+  "github_job": "core-linux",
+  "github_event_name": "push",
+  "github_ref": "refs/heads/fix/pr39-evidence-safety-council",
+  "github_sha": "31b11b7d37bde4a607f71bddf69cc1ab9a9b93df",
+  "pr_head_sha": "31b11b7d37bde4a607f71bddf69cc1ab9a9b93df",
+  "base_sha": "8f4bd00a9b476e432235f266b81bd1f9c459f6c2",
+  "runner_os": "Linux",
+  "runner_arch": "X64",
+  "imageos": "ubuntu26",
+  "imageversion": "20261214.36.1",
+  "checkout_sha": "31b11b7d37bde4a607f71bddf69cc1ab9a9b93df",
+  "recorded_at": "2026-12-25T22:44:48.637221+00:00",
+  "architecture": "x86_64",
+  "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43"
+}

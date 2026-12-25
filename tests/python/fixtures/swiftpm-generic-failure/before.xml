@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<testsuites>
+<testsuite name="TestResults" errors="0" tests="12" failures="11" time="0.111988072">
+<testcase classname="OpenScoutCoreTests.ArchiveCoverageRegressionTests" name="testFakeEmptyEndCannotHideEarlierArchive" time="0.010488928">
+<failure message="failure"></failure>
+</testcase>
+<testcase classname="OpenScoutCoreTests.ArchiveCoverageRegressionTests" name="testIncompleteDirectoryCannotReadAsChecked" time="0.00978729">
+<failure message="failure"></failure>
+</testcase>
+<testcase classname="OpenScoutCoreTests.ArchiveCoverageRegressionTests" name="testMismatchedDirectoryCountRequiresReview" time="0.009255699">
+<failure message="failure"></failure>
+</testcase>
+<testcase classname="OpenScoutCoreTests.ArchiveCoverageRegressionTests" name="testOrdinarySmallArchiveRemainsChecked" time="0.008791328">
+</testcase>
+<testcase classname="OpenScoutCoreTests.ArchiveCoverageRegressionTests" name="testRecognizedTruncatedZIPRequiresReview" time="0.008349933">
+<failure message="failure"></failure>
+</testcase>
+<testcase classname="OpenScoutCoreTests.AuditQuarantineBaselineTests" name="testRecordCannotRestoreSpecialPermissionBits" time="0.011319581">
+<failure message="failure"></failure>
+</testcase>
+<testcase classname="OpenScoutCoreTests.AuditQuarantineBaselineTests" name="testRecordIdentifierMustMatchItsDirectory" time="0.010797835">
+<failure message="failure"></failure>
+</testcase>
+<testcase classname="OpenScoutCoreTests.AuditQuarantineBaselineTests" name="testStaleFindingCannotMoveChangedBytes" time="0.010545905">
+<failure message="failure"></failure>
+</testcase>
+<testcase classname="OpenScoutCoreTests.CoverageRegressionTests" name="testFailedAllowWriteDoesNotAuthorizeInMemory" time="0.008667592">
+<failure message="failure"></failure>
+</testcase>
+<testcase classname="OpenScoutCoreTests.CoverageRegressionTests" name="testFailedRevokeWritePreservesPreviouslySavedAllow" time="0.009155308">
+<failure message="failure"></failure>
+</testcase>
+<testcase classname="OpenScoutCoreTests.CoverageRegressionTests" name="testSkippedFilesCannotBeReportedClean" time="0.007504137">
+<failure message="failure"></failure>
+</testcase>
+<testcase classname="OpenScoutCoreTests.CoverageRegressionTests" name="testUnknownDiskAccessCannotClaimAllClear" time="0.007324536">
+<failure message="failure"></failure>
+</testcase>
+</testsuite>
+</testsuites>

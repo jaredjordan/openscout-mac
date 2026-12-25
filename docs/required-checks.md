@@ -24,6 +24,20 @@ The app job compiles unsigned Debug and Release configurations. It does not prov
 
 Do not increase test execution timeouts as a claimed cure for runner acquisition failures. Do not use a personal persistent Mac for untrusted PR execution.
 
+Candidate 2 uses a bounded topology experiment: real-tools, then macOS core, then app.
+Each downstream job uses `needs` with `if: ${{ !cancelled() }}`, so a predecessor failure
+does not suppress independent evidence, while workflow cancellation stops obsolete work.
+The aggregate still requires all six successes. Simultaneous Mac acquisition requests
+fall from three to one; total acquisitions remain three. The first candidate had the
+same two Mac jobs queued while its real-tools job ran, after the two historically failed
+acquisition runs. This is a scheduling hypothesis, not a proven capacity fix. Consolidating
+all Mac checks on one runner reduces acquisitions further but shares tool state and
+enlarges failure scope; reserve it for a later measured comparison. Native fallback
+infrastructure remains a separate provisioning decision.
+
+Cancellation semantics: https://docs.github.com/en/actions/reference/workflows-and-actions/expressions
+and https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-jobs .
+
 ## Smoke oracle tournament
 
 | Contender | Positive evidence | Failure mode | Decision |

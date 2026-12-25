@@ -22,11 +22,11 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         self?.checkStartupItems()
     }
     private lazy var downloadWork = CoalescingPathWork(label: "openscout.downloads", onOverflow: { [weak self] in
-        self?.watcherProblems.update { $0["downloads-gap"] = "Downloads arrived faster than they could be checked; a full recheck is pending." }
+        self?.watcherProblems.record("downloads-gap", message: "Downloads arrived faster than they could be checked; a full recheck is pending.")
     }) { [weak self] paths, rescan in
         self?.scanNewDownloads(paths, rescanRequired: rescan)
     }
-    private let watcherProblems = SharedValue<[String: String]>([:])
+    private let watcherProblems = RecoveryProblems()
     private struct DefinitionView {
         var version: String?
         var held: HeldDefinitionsSummary?
@@ -40,8 +40,6 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
     private var scanCancelled = false
     private let lastPosture = SharedValue<[PostureResult]>([])
     private let scans = ScanRunner()
-    /// When a Downloads scan last failed. Guarded by `control`.
-    private var lastDownloadFailure: Date?
 
     override init() {
         try? Paths.ensure()
@@ -62,7 +60,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         let initialStartup = StartupItemScanner.scan(directories: startupDirs,
                                                        optionalDirectories: Set(startupDirs.map(\.path)))
         if !initialStartup.directoriesComplete {
-            watcherProblems.update { $0["startup-gap"] = initialStartup.directoryProblems.map { "\($0.reason): \($0.path)" }.joined(separator: "; ") }
+            watcherProblems.record("startup-gap", message: initialStartup.directoryProblems.map { "\($0.reason): \($0.path)" }.joined(separator: "; "))
         }
         store.update { state in
             if state.startupBaseline.isEmpty { state.startupBaseline = initialStartup.items }
@@ -71,19 +69,19 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         _ = startupWork
         _ = downloadWork
         startupWatcher = FileWatcher(paths: startupDirs.map(\.path), onFailure: { [weak self] message in
-            self?.watcherProblems.update { $0["startup-monitor"] = message }
+            self?.watcherProblems.record("startup-monitor", message: message)
         }) { [weak self] _, requiresRescan in
             if requiresRescan {
-                self?.watcherProblems.update { $0["startup-gap"] = "Startup monitoring lost events; rechecking items." }
+                self?.watcherProblems.record("startup-gap", message: "Startup monitoring lost events; rechecking items.")
             }
             self?.startupWork.enqueue(rescanRequired: true)
         }
         startupWatcher?.start()
         downloadsWatcher = FileWatcher(paths: [Paths.downloads.path], onFailure: { [weak self] message in
-            self?.watcherProblems.update { $0["downloads-monitor"] = message }
+            self?.watcherProblems.record("downloads-monitor", message: message)
         }) { [weak self] changed, requiresRescan in
             if requiresRescan {
-                self?.watcherProblems.update { $0["downloads-gap"] = "Downloads monitoring lost events; rechecking files." }
+                self?.watcherProblems.record("downloads-gap", message: "Downloads monitoring lost events; rechecking files.")
             }
             self?.downloadWork.enqueue(changed, rescanRequired: requiresRescan)
         }
@@ -139,6 +137,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
     // MARK: Startup items
 
     private func checkStartupItems() {
+        let recoveryGeneration = watcherProblems.generation(for: "startup-gap")
         let directories = StartupLocations.standard(home: Paths.home)
         let scan = StartupItemScanner.scan(directories: directories, optionalDirectories: Set(directories.map(\.path)))
         let baseline = store.read(\.startupBaseline)
@@ -153,9 +152,9 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         }
         store.update { $0.startupBaseline = scan.items + retained }
         if scan.directoriesComplete {
-            watcherProblems.update { $0.removeValue(forKey: "startup-gap") }
+            watcherProblems.clear("startup-gap", ifUnchangedSince: recoveryGeneration)
         } else {
-            watcherProblems.update { $0["startup-gap"] = scan.directoryProblems.map { "\($0.reason): \($0.path)" }.joined(separator: "; ") }
+            watcherProblems.record("startup-gap", message: scan.directoryProblems.map { "\($0.reason): \($0.path)" }.joined(separator: "; "))
         }
     }
 
@@ -182,10 +181,11 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
     }
 
     private func scanNewDownloads(_ paths: [String], rescanRequired: Bool = false) {
+        let recoveryGeneration = watcherProblems.generation(for: "downloads-gap")
+        let failureGeneration = store.read(\.downloadFailureGeneration)
         var gaps: [CoverageGap] = []
         let files: [String]
         if rescanRequired {
-            watcherProblems.update { $0["downloads-gap"] = "Downloads are being rechecked after missed events." }
             let enumeration = ScanFileEnumerator.enumerate(roots: [Paths.downloads])
             files = enumeration.files.filter { !ScanTargets.isPartialDownload($0) }
             gaps = enumeration.gaps
@@ -201,14 +201,18 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         report.findings.forEach(record)
         var problems = report.engineErrors + gaps.map { "\($0.reason): \($0.path)" }
         if !report.skipped.isEmpty { problems.append("\(report.skipped.count) Downloads files could not be scanned fully.") }
-        if !problems.isEmpty { control.lock(); lastDownloadFailure = Date(); control.unlock() }
         let complete = report.hasCompleteCoverage && gaps.isEmpty
         store.update { state in
+            if !problems.isEmpty { state.downloadFailureGeneration = UUID() }
             // One later clean file cannot establish recovery of earlier missed coverage.
-            if rescanRequired && complete { state.downloadProblems = [] }
+            if rescanRequired && ScanCompletion.clearsDownloadProblems(coverageComplete: complete, scanProblems: problems,
+                                                                      observedGeneration: failureGeneration,
+                                                                      currentGeneration: state.downloadFailureGeneration) {
+                state.downloadProblems = []
+            }
             else { state.downloadProblems = Array(Set(state.downloadProblems + problems)).sorted() }
         }
-        if rescanRequired && complete { watcherProblems.update { $0.removeValue(forKey: "downloads-gap") } }
+        if rescanRequired && complete { watcherProblems.clear("downloads-gap", ifUnchangedSince: recoveryGeneration) }
         problems.forEach { store.log("Scan problem: \($0)") }
         if report.isClean && gaps.isEmpty {
             for file in files { store.log("\(URL(fileURLWithPath: file).lastPathComponent) in Downloads, no detections") }
@@ -225,6 +229,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         scanCancelled = false
         let scanStarted = Date()
         control.unlock()
+        let failureGeneration = store.read(\.downloadFailureGeneration)
 
         let roots: [URL] = kind == .quick
             ? ScanTargets.quickScanRoots(home: Paths.home)
@@ -275,7 +280,6 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         }
         let cancelled = isCancelled() || enumeration.interrupted
         control.lock(); scanProgress = nil; scanPaused = false; userPaused = false
-        let lastFailure = lastDownloadFailure
         control.unlock()
         let name = kind == .quick ? "Quick scan" : "Full scan"
         if skipped > 0 { problems.append("\(skipped) files could not be scanned fully; details are retained in scan coverage.") }
@@ -288,8 +292,9 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
             state.lastScanCoverage = coverage
             // A stopped scan proves nothing, so it never clears an earlier failure.
             if !cancelled { state.lastScanProblems = uniqueProblems }
-            if ScanCompletion.clearsDownloadProblems(cancelled: cancelled, scanProblems: uniqueProblems,
-                                                     scanStarted: scanStarted, lastDownloadFailure: lastFailure) {
+            if ScanCompletion.clearsDownloadProblems(coverageComplete: coverage.complete, scanProblems: uniqueProblems,
+                                                     observedGeneration: failureGeneration,
+                                                     currentGeneration: state.downloadFailureGeneration) {
                 state.downloadProblems = []
             }
             // A scan only counts as done when every engine ran. Otherwise it runs again.

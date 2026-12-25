@@ -1,0 +1,24 @@
+{
+  "baseline_revision": "8f4bd00a9b476e432235f266b81bd1f9c459f6c2",
+  "candidate": "working tree; final commit recorded by parent evidence ledger",
+  "environment": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "python": "3.12.16",
+  "commands": [
+    {
+      "command": "python3 -m unittest discover -s tests/ScriptTests -v",
+      "exit_code": 0,
+      "cases": 17
+    },
+    {
+      "command": "bash -n scripts/smoke-test.sh",
+      "exit_code": 0
+    }
+  ],
+  "scope": "synthetic fixtures and extracted shell functions, not native macOS smoke",
+  "source_sha256": {
+    "scripts/smoke-test.sh": "380caa27a2e799c257459e32d945be7eaa95eaf5f241f84040288eea9261b58e",
+    "scripts/smoke-check.py": "948d6cb281cee1eb35acfd3829271b9ab3247f979f20c16ca869a569e96c0650",
+    "scripts/ci-evidence.py": "8d75b9164931ad81d646cd798b91fa590f2eb9e9718022185802e5351ddf8b97",
+    "tests/ScriptTests/test_evidence.py": "8832e3d4f8b71ccd04cb8cd79844c7a7e5b5fd5271ccdf2ae64076d2308f561d"
+  }
+}

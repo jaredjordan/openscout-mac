@@ -27,3 +27,25 @@ An initial suspicion about `codesign -R="..."` syntax was checked against Apple'
 Proceed with the isolated candidate branch for compiler/test execution. **Do not merge or release on this review alone.** CR01 has executable parser-level retest evidence; CR02 awaits Swift CI; CR03 remains a required native release gate. Signed runtime/XPC tests, complete archive coverage and independent platform behavior remain unverified.
 
 Primary syntax reference: https://developer.apple.com/library/archive/technotes/tn2206/_index.html (Code Requirements section).
+
+## Follow-up: real SwiftPM evidence parser and macOS job scheduling
+
+This follow-up reviews ci_smoke's parser correction and root's narrow workflow change. It supersedes the earlier parser-only seven-test result above. It does not approve the reviewer's own quarantine implementation.
+
+The first candidate baseline artifact contained 12 executed cases, 11 failed cases and 14 marked assertion lines. SwiftPM emitted generic `<failure message="failure">` XML without assertion text. The previous checker therefore rejected actual regression failures. Accepting generic XML alone would be equally wrong: the corrected checker correlates XML identity/outcome with the corresponding terminal XCTest outcome and marked assertion.
+
+| ID | Finding | Disposition |
+|---|---|---|
+| CR04 | Global marker presence and equal before/after testcase sets could accept an omitted positive control in both phases, or a marker assigned to the wrong testcase. Independently reproduced with a one-case synthetic report. | Fixed: manifest now derives all expected testcase identities and per-case markers from the exact copied source, including the unmarked archive control. Both phases require that exact set; terminal markers must belong to their case. |
+| CR05 | Rich XML failures still accepted another case's marker while the matching terminal case carried the correct marker. Independently reproduced by modifying the real fixture's stale-finding XML to contain the record-ID marker. | Fixed: non-generic XML markers must belong to the corresponding case and appear in that case's terminal assertions. The real generic SwiftPM format remains supported. |
+
+Independent retest:
+
+- `python3 -m unittest discover -s tests/python -v`: **21 tests passed**. Full output: `evidence/council-root/python-parser-retest.txt`.
+- `python3 docs/remediation/evidence/council-root/parser-mutation-review.py`: authentic captured 12-case baseline accepted; seven invalid mutations rejected (omitted control, swapped terminal markers, compile error with valid XML, terminal-only skip, mismatched rich XML marker, stale XML, stale log). Replayable review script and result JSON are alongside this report's evidence. This is parser testing against a fixture, not new Swift execution.
+- All three copied test source SHA-256 values match the captured fixture manifest. The corrected `expected_cases` contract is an explicitly documented augmentation; original XML and extracted terminal assertion/outcome lines are not represented as a new CI run.
+- Shell syntax checks for baseline replay and release verifier passed. Source review finds no remaining blocker to rerunning the candidate CI. Actual candidate before/after execution and native gates still require their own successful evidence.
+
+The workflow change adds only `core-macos: needs: real-tools`, `app: needs: core-macos`, and `if: ${{ !cancelled() }}` on those downstream jobs. The aggregate still requires all six jobs to succeed and retains `always()`. Ordinary predecessor failure can therefore continue collecting independent evidence, while a canceled/superseded workflow stops acquiring additional macOS runners. No verification gate was removed.
+
+Tournament: serialization wins this candidate's narrow change scope over consolidation because it preserves job isolation and existing evidence names. It reduces simultaneous macOS acquisition requests from three to one, **not total allocations**; the longer critical path and a blocked first acquisition can delay all macOS checks. Consolidating on one runner would reduce allocations but also change toolchain/state isolation and increase rewrite scope. Treat serialization as a scheduling experiment, not a proven capacity fix. GitHub documents the relevant status-function behavior at https://docs.github.com/en/actions/reference/workflows-and-actions/expressions and job dependency behavior at https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-jobs .

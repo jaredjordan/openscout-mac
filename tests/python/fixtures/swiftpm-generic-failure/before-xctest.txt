@@ -1,0 +1,38 @@
+Test Case 'ArchiveCoverageRegressionTests.testFakeEmptyEndCannotHideEarlierArchive' started at 2026-12-25 22:46:13.567
+/tmp/openscout-baseline.k3Ktar/before/tests/OpenScoutCoreTests/ArchiveCoverageRegressionTests.swift:43: error: ArchiveCoverageRegressionTests.testFakeEmptyEndCannotHideEarlierArchive : XCTAssertTrue failed - AUDIT_A08_FAKE_EMPTY_END
+Test Case 'ArchiveCoverageRegressionTests.testFakeEmptyEndCannotHideEarlierArchive' failed (0.002 seconds)
+Test Case 'ArchiveCoverageRegressionTests.testIncompleteDirectoryCannotReadAsChecked' started at 2026-12-25 22:46:13.577
+/tmp/openscout-baseline.k3Ktar/before/tests/OpenScoutCoreTests/ArchiveCoverageRegressionTests.swift:22: error: ArchiveCoverageRegressionTests.testIncompleteDirectoryCannotReadAsChecked : XCTAssertTrue failed - AUDIT_A08_TRUNCATED_DIRECTORY
+Test Case 'ArchiveCoverageRegressionTests.testIncompleteDirectoryCannotReadAsChecked' failed (0.002 seconds)
+Test Case 'ArchiveCoverageRegressionTests.testMismatchedDirectoryCountRequiresReview' started at 2026-12-25 22:46:13.586
+/tmp/openscout-baseline.k3Ktar/before/tests/OpenScoutCoreTests/ArchiveCoverageRegressionTests.swift:33: error: ArchiveCoverageRegressionTests.testMismatchedDirectoryCountRequiresReview : XCTAssertTrue failed - AUDIT_A08_DIRECTORY_COUNT
+Test Case 'ArchiveCoverageRegressionTests.testMismatchedDirectoryCountRequiresReview' failed (0.002 seconds)
+Test Case 'ArchiveCoverageRegressionTests.testOrdinarySmallArchiveRemainsChecked' started at 2026-12-25 22:46:13.595
+Test Case 'ArchiveCoverageRegressionTests.testOrdinarySmallArchiveRemainsChecked' passed (0.001 seconds)
+Test Case 'ArchiveCoverageRegressionTests.testRecognizedTruncatedZIPRequiresReview' started at 2026-12-25 22:46:13.604
+/tmp/openscout-baseline.k3Ktar/before/tests/OpenScoutCoreTests/ArchiveCoverageRegressionTests.swift:51: error: ArchiveCoverageRegressionTests.testRecognizedTruncatedZIPRequiresReview : XCTAssertTrue failed - AUDIT_A08_TRUNCATED_ZIP
+Test Case 'ArchiveCoverageRegressionTests.testRecognizedTruncatedZIPRequiresReview' failed (0.001 seconds)
+Test Case 'AuditQuarantineBaselineTests.testRecordCannotRestoreSpecialPermissionBits' started at 2026-12-25 22:46:13.613
+/tmp/openscout-baseline.k3Ktar/before/tests/OpenScoutCoreTests/AuditQuarantineBaselineTests.swift:50: error: AuditQuarantineBaselineTests.testRecordCannotRestoreSpecialPermissionBits : XCTAssertThrowsError failed: did not throw error - AUDIT_A03_PERMISSIONS: untrusted metadata must not introduce special permission bits
+Test Case 'AuditQuarantineBaselineTests.testRecordCannotRestoreSpecialPermissionBits' failed (0.004 seconds)
+Test Case 'AuditQuarantineBaselineTests.testRecordIdentifierMustMatchItsDirectory' started at 2026-12-25 22:46:13.624
+/tmp/openscout-baseline.k3Ktar/before/tests/OpenScoutCoreTests/AuditQuarantineBaselineTests.swift:34: error: AuditQuarantineBaselineTests.testRecordIdentifierMustMatchItsDirectory : XCTAssertThrowsError failed: did not throw error - AUDIT_A03_RECORD_ID: mismatched record identity must be refused
+/tmp/openscout-baseline.k3Ktar/before/tests/OpenScoutCoreTests/AuditQuarantineBaselineTests.swift:36: error: AuditQuarantineBaselineTests.testRecordIdentifierMustMatchItsDirectory : XCTAssertFalse failed - AUDIT_A03_RECORD_ID: invalid metadata must not restore a payload
+Test Case 'AuditQuarantineBaselineTests.testRecordIdentifierMustMatchItsDirectory' failed (0.004 seconds)
+Test Case 'AuditQuarantineBaselineTests.testStaleFindingCannotMoveChangedBytes' started at 2026-12-25 22:46:13.634
+/tmp/openscout-baseline.k3Ktar/before/tests/OpenScoutCoreTests/AuditQuarantineBaselineTests.swift:17: error: AuditQuarantineBaselineTests.testStaleFindingCannotMoveChangedBytes : XCTAssertThrowsError failed: did not throw error - AUDIT_A03_STALE: an action must remain bound to the reviewed bytes
+/tmp/openscout-baseline.k3Ktar/before/tests/OpenScoutCoreTests/AuditQuarantineBaselineTests.swift:19: error: AuditQuarantineBaselineTests.testStaleFindingCannotMoveChangedBytes : XCTAssertEqual failed: ("nil") is not equal to ("Optional(17 bytes)") - AUDIT_A03_STALE: a replacement file must remain at its original path
+Test Case 'AuditQuarantineBaselineTests.testStaleFindingCannotMoveChangedBytes' failed (0.003 seconds)
+Test Case 'CoverageRegressionTests.testFailedAllowWriteDoesNotAuthorizeInMemory' started at 2026-12-25 22:46:13.645
+/tmp/openscout-baseline.k3Ktar/before/tests/OpenScoutCoreTests/CoverageRegressionTests.swift:27: error: CoverageRegressionTests.testFailedAllowWriteDoesNotAuthorizeInMemory : XCTAssertFalse failed - AUDIT_A09_ALLOW_WRITE
+/tmp/openscout-baseline.k3Ktar/before/tests/OpenScoutCoreTests/CoverageRegressionTests.swift:28: error: CoverageRegressionTests.testFailedAllowWriteDoesNotAuthorizeInMemory : XCTAssertTrue failed - AUDIT_A09_ALLOW_WRITE
+Test Case 'CoverageRegressionTests.testFailedAllowWriteDoesNotAuthorizeInMemory' failed (0.001 seconds)
+Test Case 'CoverageRegressionTests.testFailedRevokeWritePreservesPreviouslySavedAllow' started at 2026-12-25 22:46:13.653
+/tmp/openscout-baseline.k3Ktar/before/tests/OpenScoutCoreTests/CoverageRegressionTests.swift:40: error: CoverageRegressionTests.testFailedRevokeWritePreservesPreviouslySavedAllow : XCTAssertTrue failed - AUDIT_A09_REVOKE_WRITE
+Test Case 'CoverageRegressionTests.testFailedRevokeWritePreservesPreviouslySavedAllow' failed (0.002 seconds)
+Test Case 'CoverageRegressionTests.testSkippedFilesCannotBeReportedClean' started at 2026-12-25 22:46:13.663
+/tmp/openscout-baseline.k3Ktar/before/tests/OpenScoutCoreTests/CoverageRegressionTests.swift:9: error: CoverageRegressionTests.testSkippedFilesCannotBeReportedClean : XCTAssertFalse failed - AUDIT_A04_SKIPPED: No detection is not proof that skipped bytes were checked
+Test Case 'CoverageRegressionTests.testSkippedFilesCannotBeReportedClean' failed (0.0 seconds)
+Test Case 'CoverageRegressionTests.testUnknownDiskAccessCannotClaimAllClear' started at 2026-12-25 22:46:13.670
+/tmp/openscout-baseline.k3Ktar/before/tests/OpenScoutCoreTests/CoverageRegressionTests.swift:16: error: CoverageRegressionTests.testUnknownDiskAccessCannotClaimAllClear : XCTAssertEqual failed: ("clear") is not equal to ("unprotected") - AUDIT_A04_FDA_UNKNOWN
+Test Case 'CoverageRegressionTests.testUnknownDiskAccessCannotClaimAllClear' failed (0.001 seconds)

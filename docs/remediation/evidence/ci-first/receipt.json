@@ -1,0 +1,9 @@
+{
+  "run_id": 51859354684,
+  "job_id": 160330453972,
+  "artifact_id": 17877037592,
+  "artifact_sha256": "c10ead8685f46467f5bf235609de9446b6a637ee902104954e501d369b0ed510",
+  "candidate_sha": "31b11b7d37bde4a607f71bddf69cc1ab9a9b93df",
+  "full_before_log_sha256": "37949320fc126eefea71d5a9d2ca6e5c9eaab27b36bb441dadccfa7b4653fd20",
+  "disposition": "Core 135 executed, 6 optional skipped, zero failures. Baseline12 cases11 failed with14 assertion lines. Replay gate failed because SwiftPM XML omits assertion detail; filtered after phase was not executed. Retained as failure evidence."
+}

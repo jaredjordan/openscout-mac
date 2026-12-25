@@ -1,0 +1,10 @@
+{
+  "scripts/check-regression-results.py": "6ed250db7775c58d5f3bc1cbd3b8677adda2df0c3780df08fd3825f90f77b91e",
+  "scripts/verify-baseline-regressions.sh": "2ffcc3ef978ff196e89d8b1e2e1f9cb47b987412e2543ed4298f84896cfbc7ee",
+  "tests/python/test_baseline_evidence.py": "996cf42cbcb2f03d16d2d96630e159fa8455145668c45cd3946110c16a05ecb8",
+  "tests/python/fixtures/swiftpm-generic-failure/before.xml": "b21b684a5e198a730252915f5f08dd86b12ff62c38c13baf2219504555223fed",
+  "tests/python/fixtures/swiftpm-generic-failure/before-xctest.txt": "0da01ea2d357dc718c9ba7de332d57ff160d32190a29d39ef420527f4a1d60ad",
+  "tests/python/fixtures/swiftpm-generic-failure/manifest.json": "e52c7c2c4f4e8e26be9a7457f130f92544756c253a91eeea375c790dbdd7b3f0",
+  ".github/workflows/ci.yml": "a321dea3070af5ac60a67623b2071a9a5964b57f132c71a6c5d78a4ec39653ca",
+  "docs/required-checks.md": "dafa748a683f2de226026cd9413374bb7849a3f9e35b30efad7dcbc4b66225c0"
+}

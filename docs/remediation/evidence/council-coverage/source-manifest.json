@@ -1,0 +1,50 @@
+[
+  {
+    "path": "Sources/OpenScoutCore/StartupItems.swift",
+    "sha256": "45726acf1db81a2afc3e1cdf180e507989dffeb92f0d77cf3a534465f591c2f2"
+  },
+  {
+    "path": "App/OpenScoutHelper/HelperService.swift",
+    "sha256": "6fef5044d579b9e0b8d64520b846613f67383d071ba3009066bc479163f52d8b"
+  },
+  {
+    "path": "App/OpenScoutHelper/HelperState.swift",
+    "sha256": "d695a83ed7fa81b506a1b58fc3d540526276bc4ea9ff0b2990fc61a8b39000e0"
+  },
+  {
+    "path": "Sources/OpenScoutCore/ScanCoverage.swift",
+    "sha256": "86d18316fdc03612dc8b0071ebb9e810267e9c50f821ab2a7f9318c8ad62511c"
+  },
+  {
+    "path": "Sources/OpenScoutCore/ScanService.swift",
+    "sha256": "7403de96026b5406cdb0966eef424ecf1ab7af2d6a72c75962209cb00b54a8bc"
+  },
+  {
+    "path": "Sources/OpenScoutCore/CoalescingWork.swift",
+    "sha256": "369c4528afd21c65e2f44e054d54e39bd371b462c199f60bf2c53e3a6b87b48a"
+  },
+  {
+    "path": "Sources/OpenScoutMac/FileWatcher.swift",
+    "sha256": "536cf7b3f3e65cc6962f17198ea1fd8ccad9c799dcf5b423f36340860d2cf303"
+  },
+  {
+    "path": "tests/OpenScoutCoreTests/StartupCoverageTests.swift",
+    "sha256": "5b7666f76ddb12f82cdec588cae6a5b829ce4b15b1fa45f71f394725a772823d"
+  },
+  {
+    "path": "Sources/OpenScoutCore/RecoveryProblems.swift",
+    "sha256": "2a583de1d96de6519dd2b8f93ecf9916c18f772bbbcf19eb2ab1d16594e0d204"
+  },
+  {
+    "path": "tests/OpenScoutCoreTests/RecoveryProblemsTests.swift",
+    "sha256": "f1c38fc28fcd7edde405dd688306784cf5d467257c212986efd710afe832fc12"
+  },
+  {
+    "path": "Sources/OpenScoutCore/HelperLogic.swift",
+    "sha256": "9d3dc31907c888dd688909ea02418c6d3757ae9a85c1e4c305b728beb3d36457"
+  },
+  {
+    "path": "tests/OpenScoutCoreTests/DownloadRecoveryGenerationTests.swift",
+    "sha256": "467eed1459bae40b0ebafdc0c90c996a8bb45bd6ca8c9629ec21415c509596cf"
+  }
+]

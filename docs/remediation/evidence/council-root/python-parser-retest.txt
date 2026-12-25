@@ -1,0 +1,66 @@
+test_accepts_actual_assertion_then_same_tests_pass (test_baseline_evidence.BaselineEvidenceTests.test_accepts_actual_assertion_then_same_tests_pass) ... ok
+test_accepts_captured_generic_swiftpm_xml_with_correlated_assertions (test_baseline_evidence.BaselineEvidenceTests.test_accepts_captured_generic_swiftpm_xml_with_correlated_assertions) ... ok
+test_contract_includes_unmarked_positive_control (test_baseline_evidence.BaselineEvidenceTests.test_contract_includes_unmarked_positive_control) ... ok
+test_macos_terminal_identity_is_normalized (test_baseline_evidence.BaselineEvidenceTests.test_macos_terminal_identity_is_normalized) ... ok
+test_rejects_compile_error_even_with_marked_assertions (test_baseline_evidence.BaselineEvidenceTests.test_rejects_compile_error_even_with_marked_assertions) ... ok
+test_rejects_crash_exit_with_valid_assertions (test_baseline_evidence.BaselineEvidenceTests.test_rejects_crash_exit_with_valid_assertions) ... ok
+test_rejects_different_candidate_tests (test_baseline_evidence.BaselineEvidenceTests.test_rejects_different_candidate_tests) ... ok
+test_rejects_duplicate_xml_and_terminal_cases (test_baseline_evidence.BaselineEvidenceTests.test_rejects_duplicate_xml_and_terminal_cases) ... ok
+test_rejects_generic_failure_without_per_case_assertion (test_baseline_evidence.BaselineEvidenceTests.test_rejects_generic_failure_without_per_case_assertion) ... ok
+test_rejects_marker_assigned_to_wrong_case (test_baseline_evidence.BaselineEvidenceTests.test_rejects_marker_assigned_to_wrong_case) ... ok
+test_rejects_marker_belonging_to_another_case (test_baseline_evidence.BaselineEvidenceTests.test_rejects_marker_belonging_to_another_case) ... ok
+test_rejects_missing_positive_control_even_when_markers_all_fail (test_baseline_evidence.BaselineEvidenceTests.test_rejects_missing_positive_control_even_when_markers_all_fail) ... ok
+test_rejects_missing_report_compile_failure (test_baseline_evidence.BaselineEvidenceTests.test_rejects_missing_report_compile_failure) ... ok
+test_rejects_rich_xml_marker_from_other_case (test_baseline_evidence.BaselineEvidenceTests.test_rejects_rich_xml_marker_from_other_case) ... ok
+test_rejects_skipped_candidate (test_baseline_evidence.BaselineEvidenceTests.test_rejects_skipped_candidate) ... ok
+test_rejects_stale_log (test_baseline_evidence.BaselineEvidenceTests.test_rejects_stale_log) ... ok
+test_rejects_stale_report_after_setup_failure (test_baseline_evidence.BaselineEvidenceTests.test_rejects_stale_report_after_setup_failure) ... ok
+test_rejects_terminal_skip_hidden_by_swiftpm_xml (test_baseline_evidence.BaselineEvidenceTests.test_rejects_terminal_skip_hidden_by_swiftpm_xml) ... ok
+test_rejects_unmarked_additional_assertion_in_expected_case (test_baseline_evidence.BaselineEvidenceTests.test_rejects_unmarked_additional_assertion_in_expected_case) ... ok
+test_rejects_unrelated_failure (test_baseline_evidence.BaselineEvidenceTests.test_rejects_unrelated_failure) ... ok
+test_rejects_zero_tests (test_baseline_evidence.BaselineEvidenceTests.test_rejects_zero_tests) ... ok
+
+----------------------------------------------------------------------
+Ran 21 tests in 0.023s
+
+OK
+{
+  "phase": "before",
+  "verified": true,
+  "test_cases": 1,
+  "assertion_failures": 1,
+  "process_exit": 1,
+  "assertion_lines": 1,
+  "report_sha256": "76ac17023eb1bfd1d2ec7c9cfa5098925636eccaf3732318ebe7f6f0675a80a6",
+  "log_sha256": "46b4fdbdf6ab68e4bf7e1e3e2de21f10c49523e5f4c71933d29ab1a00fddf5e4"
+}
+{
+  "phase": "after",
+  "verified": true,
+  "test_cases": 1,
+  "assertion_failures": 0,
+  "process_exit": 0,
+  "assertion_lines": 0,
+  "report_sha256": "60120adfd851fea32a7ec8f3e6dace19f96267ec198c9f4f5766140ee1ec89b3",
+  "log_sha256": "70a9111a8da6b0fe520b40d35ade8dd20ccf628a0717222dbcb55a848889406d"
+}
+{
+  "phase": "before",
+  "verified": true,
+  "test_cases": 12,
+  "assertion_failures": 11,
+  "process_exit": 1,
+  "assertion_lines": 14,
+  "report_sha256": "b21b684a5e198a730252915f5f08dd86b12ff62c38c13baf2219504555223fed",
+  "log_sha256": "0da01ea2d357dc718c9ba7de332d57ff160d32190a29d39ef420527f4a1d60ad"
+}
+{
+  "phase": "before",
+  "verified": true,
+  "test_cases": 1,
+  "assertion_failures": 1,
+  "process_exit": 1,
+  "assertion_lines": 1,
+  "report_sha256": "76ac17023eb1bfd1d2ec7c9cfa5098925636eccaf3732318ebe7f6f0675a80a6",
+  "log_sha256": "f5c6925d38be035e541c9a78cd5cb1206bd0beb51bfa0d03aed3246a8a6e558e"
+}

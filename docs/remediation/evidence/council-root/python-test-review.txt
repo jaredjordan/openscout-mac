@@ -1,0 +1,28 @@
+test_accepts_actual_assertion_then_same_tests_pass (test_baseline_evidence.BaselineEvidenceTests.test_accepts_actual_assertion_then_same_tests_pass) ... ok
+test_rejects_different_candidate_tests (test_baseline_evidence.BaselineEvidenceTests.test_rejects_different_candidate_tests) ... ok
+test_rejects_missing_report_compile_failure (test_baseline_evidence.BaselineEvidenceTests.test_rejects_missing_report_compile_failure) ... ok
+test_rejects_skipped_candidate (test_baseline_evidence.BaselineEvidenceTests.test_rejects_skipped_candidate) ... ok
+test_rejects_stale_report_after_setup_failure (test_baseline_evidence.BaselineEvidenceTests.test_rejects_stale_report_after_setup_failure) ... ok
+test_rejects_unrelated_failure (test_baseline_evidence.BaselineEvidenceTests.test_rejects_unrelated_failure) ... ok
+test_rejects_zero_tests (test_baseline_evidence.BaselineEvidenceTests.test_rejects_zero_tests) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.004s
+
+OK
+{
+  "phase": "before",
+  "verified": true,
+  "test_cases": 1,
+  "assertion_failures": 1,
+  "process_exit": 1,
+  "report_sha256": "76ac17023eb1bfd1d2ec7c9cfa5098925636eccaf3732318ebe7f6f0675a80a6"
+}
+{
+  "phase": "after",
+  "verified": true,
+  "test_cases": 1,
+  "assertion_failures": 0,
+  "process_exit": 0,
+  "report_sha256": "60120adfd851fea32a7ec8f3e6dace19f96267ec198c9f4f5766140ee1ec89b3"
+}

@@ -18,6 +18,8 @@ struct PersistedState: Codable {
     /// Engine problems from the most recent Downloads check, kept separately so a clean
     /// download can't hide a failed scan.
     var downloadProblems: [String] = []
+    /// Changes atomically with download failures; recovery compares this inside StateStore.update.
+    var downloadFailureGeneration: UUID?
     /// Result of the last `clamscan --version` self-test.
     var engineSelfTestPassed: Bool = false
     var lastScanCoverage: ScanCoverage?
@@ -26,7 +28,7 @@ struct PersistedState: Codable {
 
     private enum CodingKeys: String, CodingKey {
         case findings, startupBaseline, lastQuickScan, lastFullScan, lastClamAVCheck, lastDefinitionsUpdate
-        case settings, activity, lastScanProblems, downloadProblems, engineSelfTestPassed, lastScanCoverage
+        case settings, activity, lastScanProblems, downloadProblems, downloadFailureGeneration, engineSelfTestPassed, lastScanCoverage
     }
 
     /// Additive schema upgrades preserve existing findings rather than resetting the whole file.
@@ -42,6 +44,7 @@ struct PersistedState: Codable {
         activity = try values.decodeIfPresent([ActivityEntry].self, forKey: .activity) ?? []
         lastScanProblems = try values.decodeIfPresent([String].self, forKey: .lastScanProblems) ?? []
         downloadProblems = try values.decodeIfPresent([String].self, forKey: .downloadProblems) ?? []
+        downloadFailureGeneration = try values.decodeIfPresent(UUID.self, forKey: .downloadFailureGeneration)
         engineSelfTestPassed = try values.decodeIfPresent(Bool.self, forKey: .engineSelfTestPassed) ?? false
         lastScanCoverage = try values.decodeIfPresent(ScanCoverage.self, forKey: .lastScanCoverage)
     }

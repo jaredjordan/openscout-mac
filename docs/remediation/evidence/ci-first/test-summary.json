@@ -1,0 +1,15 @@
+{
+  "cases": 141,
+  "executed": 135,
+  "failures": 0,
+  "skipped": 6,
+  "skipped_cases": [
+    "RealToolTests.testRealClamAVBrokenDefinitionsAlwaysFailTheirTest",
+    "RealToolTests.testRealClamAVFindsTheTestFileAndNamesItsRule",
+    "RealToolTests.testRealClamAVHeldFirstInstallReleasesAndFlagsTheApp",
+    "RealToolTests.testRealClamAVLimitAlertsAreSkippedNeverCleanOrFailed",
+    "RealToolTests.testRealClamAVReadsALongBatchFromAList",
+    "RealToolTests.testRealClamAVTimeoutInstallsNothing"
+  ],
+  "skip_reason_evidence": "evidence/core.log"
+}

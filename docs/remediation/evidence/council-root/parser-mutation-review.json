@@ -1,0 +1,45 @@
+{
+  "kind": "parser-fixture-review-not-swift-execution",
+  "test_source_hashes_match": true,
+  "checks": [
+    {
+      "case": "captured-12-case-baseline",
+      "outcome": "accepted"
+    },
+    {
+      "case": "omitted-positive-control-in-xml-and-log",
+      "outcome": "rejected",
+      "reason": "Executed cases differ from source-derived expected cases (including controls)"
+    },
+    {
+      "case": "swapped-terminal-markers",
+      "outcome": "rejected",
+      "reason": "Unrelated baseline assertion: XCTAssertThrowsError failed: did not throw error - AUDIT_A03_STALE: mismatched record identity must be refused"
+    },
+    {
+      "case": "compiler-error-with-valid-xml",
+      "outcome": "rejected",
+      "reason": "Compiler/setup/runtime error in test log: error: compiler failure"
+    },
+    {
+      "case": "terminal-skip-hidden-in-xml",
+      "outcome": "rejected",
+      "reason": "XML and terminal outcomes disagree (including skipped tests)"
+    },
+    {
+      "case": "mismatched-rich-xml-marker",
+      "outcome": "rejected",
+      "reason": "Unrelated XML failure: <failure message=\"XCTAssert failed - AUDIT_A03_RECORD_ID\" />\n"
+    },
+    {
+      "case": "stale-xml",
+      "outcome": "rejected",
+      "reason": "Stale report/log predates this replay invocation"
+    },
+    {
+      "case": "stale-log",
+      "outcome": "rejected",
+      "reason": "Stale report/log predates this replay invocation"
+    }
+  ]
+}

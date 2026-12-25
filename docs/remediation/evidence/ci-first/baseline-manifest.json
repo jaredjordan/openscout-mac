@@ -1,0 +1,31 @@
+{
+  "baseline_sha": "8f4bd00a9b476e432235f266b81bd1f9c459f6c2",
+  "candidate_sha": "31b11b7d37bde4a607f71bddf69cc1ab9a9b93df",
+  "tests": [
+    {
+      "path": "tests/OpenScoutCoreTests/CoverageRegressionTests.swift",
+      "sha256": "2b412a6d115768edc8856cdc5f7499741ab08a5053950c68bd2aa8cecc26e45c"
+    },
+    {
+      "path": "tests/OpenScoutCoreTests/AuditQuarantineBaselineTests.swift",
+      "sha256": "e9756854bb651461f7fcce5935eaea1acd9ebecb6aafa26942dbea93a06645c7"
+    },
+    {
+      "path": "tests/OpenScoutCoreTests/ArchiveCoverageRegressionTests.swift",
+      "sha256": "99e3e6cb4aa64df92c8ba68becbc74ea81de3052346b466203570d18b65bdf09"
+    }
+  ],
+  "required_failure_markers": [
+    "AUDIT_A03_PERMISSIONS",
+    "AUDIT_A03_RECORD_ID",
+    "AUDIT_A03_STALE",
+    "AUDIT_A04_FDA_UNKNOWN",
+    "AUDIT_A04_SKIPPED",
+    "AUDIT_A08_DIRECTORY_COUNT",
+    "AUDIT_A08_FAKE_EMPTY_END",
+    "AUDIT_A08_TRUNCATED_DIRECTORY",
+    "AUDIT_A08_TRUNCATED_ZIP",
+    "AUDIT_A09_ALLOW_WRITE",
+    "AUDIT_A09_REVOKE_WRITE"
+  ]
+}

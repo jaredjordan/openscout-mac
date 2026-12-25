@@ -44,8 +44,8 @@ model family. This is independent-agent review, **not a multi-model consensus**.
 and measured tests remain authoritative over reviewer confidence.
 
 Review notes: [quarantine review](council-quarantine-review.md),
-[coordinator changes review](council-root-review.md), and coverage/liveness review when
-recorded. Review findings must be resolved or explicitly retained before closure. A review
+[coordinator changes review](council-root-review.md), and
+[coverage/liveness review](council-coverage-review.md). Review findings must be resolved or explicitly retained before closure. A review
 of one's own implementation is not an independent vote.
 
 Decision records: [quarantine design](quarantine.md), [coverage/liveness](coverage-liveness.md),
@@ -75,6 +75,24 @@ Decision records: [quarantine design](quarantine.md), [coverage/liveness](covera
   materialized locally; the original indexed blob is preserved. No design change is made.
 - [Native release gates](native-release-gates.md) must be executed on the actual signed
   artifact. No Playwright recording substitutes for native SwiftUI/XPC testing.
+
+### First candidate observations (not final-head proof)
+
+Run [51859354684](https://github.com/jaredjordan/openscout-mac/actions/runs/51859354684),
+commit `31b11b7d37bde4a607f71bddf69cc1ab9a9b93df`: Linux core passed 135 executed
+cases with six optional real-tool skips. The actual baseline replay executed 12 cases;
+11 failed through 14 expected assertion lines, and the ordinary ZIP positive control
+passed. The replay evidence gate rejected SwiftPM's generic XML failure messages and
+did not execute its filtered after phase. The candidate's full core suite did pass those
+regressions, but that is not a substitute for the required paired replay.
+
+Candidate 2 corrects the oracle using source-derived case/marker contracts and terminal
+assertion/outcome correlation. It rejects absent positive controls, unrelated failures,
+stale reports/logs, XML/log disagreements, setup/compiler errors and hidden skips.
+The failed first attempt remains in [retained evidence](evidence/ci-first/). Real ClamAV/
+codesign and its sanitizer step succeeded in that first run; macOS core/app were still
+queued when the next candidate was prepared. Do not combine results from different
+commits into a current-head green claim. See the delivered run ledger for final results.
 
 ## Full control-family matrix
 

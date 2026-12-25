@@ -15,6 +15,10 @@ Remediation candidate on a separate branch. Not merged, tagged, signed or releas
 - ZIP directories that are truncated, have inconsistent counts, or hide behind an ambiguous empty end record are listed as not fully scanned.
 - Smoke checks require actual current-run findings and installed definitions evidence; any failed check produces a failed exit status.
 - Required CI checks have a fail-closed aggregate and retain logs, revision metadata and test evidence. Regression replay verifies assertion failures on the audited commit before accepting the fixed tests.
+- Startup and download watchers use separate bounded workers. Dropped events, watcher failures and unreadable startup directories remain visible until a complete check recovers them. Status reads use cached definitions health to avoid lock-order waits.
+- Retained council evidence is tracked separately from transient CI output; interrupted quarantine recovery and evidence parsers have explicit negative controls.
+- macOS verification jobs request runners sequentially while retaining every required check. This reduces simultaneous capacity requests; it does not establish that hosted runner acquisition failures are resolved.
+- Recovery clears only the watcher or Downloads failure generation covered by the completed scan, so an older scan cannot erase a newer warning.
 
 ### Verification limits
 - Same-user tampering remains the accepted 0.1 limitation tracked in #40; these filesystem safety changes do not close it.

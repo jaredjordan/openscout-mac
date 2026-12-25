@@ -4,6 +4,13 @@ import Foundation
 // The helper only wires them to its queues, files and notifications.
 
 public enum ScanCompletion {
+    /// Call while holding the same state boundary used to publish download failures.
+    /// Comparing and clearing in separate critical sections would lose a newer failure.
+    public static func clearsDownloadProblems(coverageComplete: Bool, scanProblems: [String],
+                                              observedGeneration: UUID?, currentGeneration: UUID?) -> Bool {
+        coverageComplete && scanProblems.isEmpty && observedGeneration == currentGeneration
+    }
+
     /// Whether a finished quick or full scan clears an earlier Downloads scan failure. Only a scan
     /// that ran to the end with every engine working says anything, and only about a failure from
     /// before it started: a failure during the scan may be about a file the scan never reached.

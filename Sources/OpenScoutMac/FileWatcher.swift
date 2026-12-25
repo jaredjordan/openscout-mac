@@ -23,8 +23,8 @@ public final class FileWatcher: @unchecked Sendable {
 
     deinit { stop() }
 
-    /// - Parameter latency: seconds FSEvents waits to batch changes. 1 second keeps
-    ///   startup item alerts well under the 10 second target.
+    /// - Parameter latency: seconds FSEvents waits to batch changes. End-to-end
+    ///   alert latency also includes queued work and must be measured on macOS.
     public func start(latency: CFTimeInterval = 1.0) {
         guard stream == nil else { return }
         var context = FSEventStreamContext(

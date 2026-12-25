@@ -107,8 +107,11 @@ def capture(directory, name, command):
     with (directory / f"{name}.log").open("wb") as log:
         try:
             process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            for chunk in iter(lambda: process.stdout.read(65536), b""):
+            # read() can wait for a full buffer or EOF, losing short progress logs
+            # when CI interrupts a long command. Retain each available chunk.
+            for chunk in iter(lambda: process.stdout.read1(65536), b""):
                 log.write(chunk)
+                log.flush()
                 sys.stdout.buffer.write(chunk)
                 sys.stdout.buffer.flush()
             code = process.wait()

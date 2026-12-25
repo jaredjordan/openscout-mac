@@ -1,0 +1,23 @@
+test_capture_preserves_process_failure (test_evidence.EvidenceTests.test_capture_preserves_process_failure) ... ok
+test_duplicate_test_evidence_is_rejected (test_evidence.EvidenceTests.test_duplicate_test_evidence_is_rejected) ... ok
+test_failed_zero_and_absent_terminal_evidence_are_rejected (test_evidence.EvidenceTests.test_failed_zero_and_absent_terminal_evidence_are_rejected) ... ok
+test_missing_required_artifact_is_rejected (test_evidence.EvidenceTests.test_missing_required_artifact_is_rejected) ... ok
+test_real_tests_require_exact_named_cases (test_evidence.EvidenceTests.test_real_tests_require_exact_named_cases) ... ok
+test_required_gate_accepts_only_every_success (test_evidence.EvidenceTests.test_required_gate_accepts_only_every_success) ... ok
+test_required_gate_rejects_missing_or_extra_or_malformed_jobs (test_evidence.EvidenceTests.test_required_gate_rejects_missing_or_extra_or_malformed_jobs) ... ok
+test_swiftpm_skip_cannot_pass_as_xml_success (test_evidence.EvidenceTests.test_swiftpm_skip_cannot_pass_as_xml_success) ... ok
+test_xml_skip_cannot_pass_as_log_success (test_evidence.EvidenceTests.test_xml_skip_cannot_pass_as_log_success) ... ok
+test_activity_only_is_not_a_finding (test_evidence.SmokeTests.test_activity_only_is_not_a_finding) ... ok
+test_baseline_only_is_not_a_finding (test_evidence.SmokeTests.test_baseline_only_is_not_a_finding) ... ok
+test_current_finding_positive_control (test_evidence.SmokeTests.test_current_finding_positive_control) ... ok
+test_definitions_require_matching_bytes_and_engine_health (test_evidence.SmokeTests.test_definitions_require_matching_bytes_and_engine_health) ... ok
+test_definitions_timestamp_alone_is_insufficient (test_evidence.SmokeTests.test_definitions_timestamp_alone_is_insufficient) ... ok
+test_eicar_requires_detection_and_exact_definitions_version (test_evidence.SmokeTests.test_eicar_requires_detection_and_exact_definitions_version) ... ok
+test_shell_failure_still_exits_nonzero_after_successful_echo (test_evidence.SmokeTests.test_shell_failure_still_exits_nonzero_after_successful_echo) ... ok
+test_stale_wrong_bytes_wrong_engine_wrong_rule_wrong_path_rejected (test_evidence.SmokeTests.test_stale_wrong_bytes_wrong_engine_wrong_rule_wrong_path_rejected) ... ok
+test_partial_output_is_retained_before_child_exit (test_live_capture.LiveCaptureTests.test_partial_output_is_retained_before_child_exit) ... ok
+
+----------------------------------------------------------------------
+Ran 18 tests in 0.554s
+
+OK

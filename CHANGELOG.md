@@ -23,6 +23,7 @@ Remediation candidate on a separate branch. Not merged, tagged, signed or releas
 - Scan exclusions compare canonical paths while preserving the requested root spelling in results. macOS aliases such as /var and /private/var no longer bypass an excluded folder.
 - After another ARM job received no runner, an initial fallback used explicitly labeled hosted Intel runners with recorded architecture and OS. Debug and Release must contain both ARM and Intel slices in the app and helper; compilation does not establish ARM runtime coverage.
 - The runner fallback now keeps core tests on Intel macOS 15 and runs Homebrew-dependent checks on ARM macOS 26. Current ClamAV and XcodeGen packages have ARM macOS bottles but no Intel macOS bottles. This corrects the earlier fallback's missed dependency-distribution constraint; all required checks and architecture evidence remain mandatory.
+- CI command capture flushes available output while the command is still running. A regression test demonstrated that the prior buffer could leave an empty log until process exit; partial output is now retained without treating interruption as success.
 
 ### Verification limits
 - Same-user tampering remains the accepted 0.1 limitation tracked in #40; these filesystem safety changes do not close it.

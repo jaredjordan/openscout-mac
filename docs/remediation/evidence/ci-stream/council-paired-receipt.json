@@ -1,0 +1,20 @@
+{
+  "baseline_commit": "92408d6cf9b696817f28edde27c0c044b69f8da1",
+  "scope": "paired local subprocess regression with final identical test bytes, no Swift/macOS execution",
+  "results": [
+    {
+      "phase": "before",
+      "exit": 1,
+      "helper_sha256": "aa57a3de37361ad20a7eefeb00da9f0187c685782b54afaa2849f5174581af01",
+      "test_sha256": "d86938fea174ce3df4615f9072f5b4ed1e46a18b63fbd72c07fc7e21fc6e1d3d",
+      "log_sha256": "c674b2d6f53f56594ebbcb388ccc28e1470fafb46144336fea03bb8b287cdb02"
+    },
+    {
+      "phase": "after",
+      "exit": 0,
+      "helper_sha256": "4f8765d4942f6a8e819652ff401c2a3df922b836595f88365b5a9a593c2648f6",
+      "test_sha256": "d86938fea174ce3df4615f9072f5b4ed1e46a18b63fbd72c07fc7e21fc6e1d3d",
+      "log_sha256": "b4d060a0ed3447c5c6e055e8a2fea3d77957ca3ba059c3fd11b18d0d74772c8f"
+    }
+  ]
+}

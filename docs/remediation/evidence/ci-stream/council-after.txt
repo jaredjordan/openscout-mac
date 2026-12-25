@@ -1,0 +1,6 @@
+test_partial_output_is_retained_before_child_exit (test_live_capture.LiveCaptureTests.test_partial_output_is_retained_before_child_exit) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.218s
+
+OK

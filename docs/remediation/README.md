@@ -122,6 +122,13 @@ lengthy installation had not produced a terminal failure when this correction wa
 prepared. If its run is superseded, that cancellation is caused by this branch update,
 not evidence of an installation or provider failure. Application sources are unchanged.
 
+Candidate 6 repairs an evidence-capture defect exposed by that cancellation: a short
+stdout stream could remain buffered until command exit, leaving no partial log. A
+running-child regression fails against candidate 5's capture helper and passes after
+reading and flushing available chunks. Existing nonzero command statuses and required
+gates are unchanged. This retains available output, not a guarantee that a child flushes
+its own buffers or that a canceled command completes. See `evidence/ci-stream/`.
+
 ## Full control-family matrix
 
 This matrix preserves broader launch coverage without pretending unrelated cloud controls

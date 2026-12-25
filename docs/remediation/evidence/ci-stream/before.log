@@ -1,0 +1,14 @@
+test_partial_output_is_retained_before_child_exit (test_live_capture.LiveCaptureTests.test_partial_output_is_retained_before_child_exit) ... FAIL
+
+======================================================================
+FAIL: test_partial_output_is_retained_before_child_exit (test_live_capture.LiveCaptureTests.test_partial_output_is_retained_before_child_exit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tmpbm7rx2fw/tests/ScriptTests/test_live_capture.py", line 43, in test_partial_output_is_retained_before_child_exit
+    self.assertIn("live evidence marker", log.read_text(),
+AssertionError: 'live evidence marker' not found in '' : AUDIT_CI_STREAM: output must be retained before command exit
+
+----------------------------------------------------------------------
+Ran 1 test in 2.158s
+
+FAILED (failures=1)

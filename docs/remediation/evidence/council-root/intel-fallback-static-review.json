@@ -1,0 +1,43 @@
+{
+  "scope": "static YAML and Bash + synthetic gate wiring, not native build/lipo/runtime",
+  "workflow_sha256": "f10774db247784aa41952e2bea77719501945da77a8e8223b8c6412bcafa2182",
+  "checks": [
+    {
+      "check": "six-gates-serialization-and-explicit-intel",
+      "result": "PASS"
+    },
+    {
+      "check": "all-run-step-shell-syntax",
+      "steps": 35,
+      "result": "PASS"
+    },
+    {
+      "check": "synthetic-universal-layout-four-binaries-positive",
+      "result": "PASS"
+    },
+    {
+      "check": "synthetic-missing-slice-Debug-OpenScout",
+      "result": "REJECTED"
+    },
+    {
+      "check": "synthetic-missing-slice-Debug-OpenScoutHelper",
+      "result": "REJECTED"
+    },
+    {
+      "check": "synthetic-missing-slice-Release-OpenScout",
+      "result": "REJECTED"
+    },
+    {
+      "check": "synthetic-missing-slice-Release-OpenScoutHelper",
+      "result": "REJECTED"
+    },
+    {
+      "check": "synthetic-host-guard-x86_64",
+      "result": "PASS"
+    },
+    {
+      "check": "synthetic-host-guard-arm64",
+      "result": "REJECTED"
+    }
+  ]
+}

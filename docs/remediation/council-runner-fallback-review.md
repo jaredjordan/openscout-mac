@@ -22,12 +22,55 @@ For the proposed Intel candidate:
 
 This review does not change workflow code. Implementation must still be checked against the exact candidate diff and its resulting CI evidence.
 
-Observed disposition: candidate 2 acquired its first ARM runner before the bounded window
+Initial disposition: candidate 2 acquired its first ARM runner before the bounded window
 ended, then acquired its macOS core runner after real-tools completed. The Intel fallback
 was **not applied**. These observations support continuing the current attempt; they do
 not prove future availability or establish that serialization caused the improvement.
+
+Candidate 3 disposition: run 51862633871 on commit
+`001ebe6963f6d2b8e2db40952e20a3e62b62994a` real-tools job 160340934960 was
+canceled at 23:28:41Z after entering the queue at 23:13:40Z. Its runner ID was zero,
+runner name empty and step list empty. No branch update canceled it. The exact provider
+reason is not available through the retrieved API; this is evidence of no execution,
+not a ClamAV/codesign test failure. The subsequent ARM core job acquired a runner and
+passed. A partial successful run still cannot pass the required aggregate.
+
+Candidate 4 applies the supported Intel fallback to the three Mac jobs and keeps all
+six required checks. Architecture assertions and universal binary inspection make the
+coverage change explicit. A repeat ARM attempt was challenged: it might acquire quickly,
+but three historical/remediation runs now contain no-runner cancellation evidence and
+another retry would not establish a reliable capacity fix. The fallback is a bounded
+availability experiment, not a claim that Intel capacity is guaranteed. Exact-diff
+review and resulting runtime evidence must be recorded separately below.
 
 Primary references checked for this review:
 
 - GitHub's current runner reference lists `macos-15` as arm64 and `macos-15-intel` as Intel. Standard hosted jobs use fresh VMs; GitHub also notes macOS startup delays during high demand: https://docs.github.com/en/actions/reference/runners/github-hosted-runners . These facts establish a supported alternative, not current spare capacity.
 - Apple documents building universal macOS binaries on any Mac and distinguishes compilation from executing the ARM slice: https://developer.apple.com/documentation/apple-silicon/building-a-universal-macos-binary/ .
+
+## Candidate 4 exact-diff review
+
+Independent reviewer: quarantine agent, reviewing root-owned workflow changes. This is same-model independent agent review, not multi-model consensus. No implementation edits were made by the reviewer.
+
+**Verdict: no source-review blocker to executing candidate 4. This is not runtime or release approval.** The reviewed change preserves all six required gate IDs and the existing real-tools → macOS core → app serialization. The two downstream jobs retain `!cancelled()` and the aggregate retains `always()`. No `continue-on-error`, skipped-test exemption or relaxed success condition was introduced.
+
+All three Mac jobs explicitly select `macos-15-intel`, identify Intel in their names, require the recorded `uname -m` output to equal `x86_64`, and retain OS/architecture logs in their evidence manifest. Debug and Release use a generic macOS destination, one correctly shell-quoted `ARCHS=arm64 x86_64` argument and `ONLY_ACTIVE_ARCH=NO`. Bundle inspection checks the main app and embedded helper in both configurations, requires executable permissions and uses `lipo -verify_arch` to fail on a missing requested slice. Both configurations retain the launch-agent plist and changelog checks.
+
+Executed checks:
+
+- Parsed the YAML with PyYAML and independently asserted the six aggregate gate identities, Intel labels and existing serial/cancellation conditions.
+- `bash -n` accepted every one of the 35 workflow `run` blocks.
+- Ran the extracted bundle-layout shell block under `bash -e` with harmless file/tool fixtures. The positive fixture reached all four executable checks. Separately forcing slice verification failure at each of the four executables made the step fail. The extracted host guard accepted x86_64 and rejected arm64. These are synthetic control-flow checks; they do not run Apple's `lipo`, Xcode or macOS.
+- Both existing required-aggregate validator tests passed, covering only-all-success acceptance and rejected canceled/failed/skipped/missing/extra/malformed jobs.
+- `git diff --check` passed at handoff.
+
+Retained static results: `evidence/council-root/intel-fallback-static-review.json`. Source hash manifest: `evidence/council-root/intel-fallback-source-manifest.json`. Native Intel acquisition, Swift/Xcode compatibility, both actual Mach-O slices and all exact-head job outcomes remain pending CI. Native ARM/macOS 14 and signed release/XPC gates remain separate.
+
+Reviewed source SHA-256 values:
+
+| Path | SHA-256 |
+|---|---|
+| `.github/workflows/ci.yml` | `f10774db247784aa41952e2bea77719501945da77a8e8223b8c6412bcafa2182` |
+| `docs/required-checks.md` | `d6ba969077d480b2cb033f663585406f878c395d1632259f0cf52ea818af22c0` |
+| `CHANGELOG.md` | `81afb64de3056730df2ed403ac0616d7312e3b3b8a6a138bd81e1773aa8ff82a` |
+| `docs/remediation/README.md` | `235787a8a5f933e039258647a841a33c5c1556a1e28edd4f45847b9980b3756a` |

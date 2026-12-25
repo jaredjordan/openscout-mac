@@ -21,6 +21,7 @@ Remediation candidate on a separate branch. Not merged, tagged, signed or releas
 - Recovery clears only the watcher or Downloads failure generation covered by the completed scan, so an older scan cannot erase a newer warning.
 - Saved-state decoding is exercised with legacy-data, new-field roundtrip and invalid-data tests in the portable core. The shared activity type retains its original Mac-module name through a compatibility alias.
 - Scan exclusions compare canonical paths while preserving the requested root spelling in results. macOS aliases such as /var and /private/var no longer bypass an excluded folder.
+- After another ARM job received no runner, CI uses explicitly labeled hosted Intel runners with recorded architecture and OS. Debug and Release must contain both ARM and Intel slices in the app and helper; compilation does not establish ARM runtime coverage.
 
 ### Verification limits
 - Same-user tampering remains the accepted 0.1 limitation tracked in #40; these filesystem safety changes do not close it.

@@ -108,6 +108,13 @@ The original failing Mac test method is unchanged and its digest is recorded in
 symlink-root refusal and the real persisted-state codec. Exact-candidate runtime results
 remain governed by the final run ledger, not by these earlier successful checks.
 
+Candidate 3's ARM core passed, including the unchanged previously failing exclusion
+method. Its real-tools job was canceled after 15 minutes without a runner or steps.
+Candidate 4 makes only the explicit hosted Intel verification fallback and associated
+evidence/documentation changes; app sources are unchanged from candidate 3. Both app
+configurations must contain ARM and Intel slices, but final-head ARM runtime and signed
+release evidence remain distinct gates. See the delivered final run ledger.
+
 ## Full control-family matrix
 
 This matrix preserves broader launch coverage without pretending unrelated cloud controls

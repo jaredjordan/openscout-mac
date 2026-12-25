@@ -20,17 +20,21 @@ env:
 # Upgrades require review; retain current runtime warnings as evidence, not silent success claims.
 jobs:
   core-macos:
-    name: Core tests (macOS)
+    name: Core tests (macOS 15 Intel)
     # Reduce simultaneous hosted Mac acquisition requests while retaining separate evidence.
     # An ordinary predecessor failure must not suppress this independent check.
     needs: real-tools
     if: ${{ !cancelled() }}
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Record revision and runner
-        run: python3 scripts/ci-evidence.py provenance evidence
+        run: |
+          python3 scripts/ci-evidence.py provenance evidence
+          python3 scripts/ci-evidence.py run evidence architecture uname -m
+          test "$(cat evidence/architecture.log)" = x86_64
+          python3 scripts/ci-evidence.py run evidence macos-version sw_vers
       - name: Toolchain
         run: |
           python3 scripts/ci-evidence.py run evidence swift-version swift --version
@@ -43,7 +47,7 @@ jobs:
         run: python3 scripts/ci-evidence.py tests evidence/core.xml core evidence/core.log > evidence/test-summary.json
       - name: Seal evidence
         if: always()
-        run: python3 scripts/ci-evidence.py manifest evidence core.log core.xml test-summary.json
+        run: python3 scripts/ci-evidence.py manifest evidence core.log core.xml test-summary.json architecture.log macos-version.log
       - name: Keep evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -84,15 +88,19 @@ jobs:
           retention-days: 90
 
   app:
-    name: App and helper build (macOS)
+    name: App and helper build (macOS 15 Intel, universal binaries)
     needs: core-macos
     if: ${{ !cancelled() }}
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Record revision and runner
-        run: python3 scripts/ci-evidence.py provenance evidence
+        run: |
+          python3 scripts/ci-evidence.py provenance evidence
+          python3 scripts/ci-evidence.py run evidence architecture uname -m
+          test "$(cat evidence/architecture.log)" = x86_64
+          python3 scripts/ci-evidence.py run evidence macos-version sw_vers
       - name: Install XcodeGen
         run: |
           python3 scripts/ci-evidence.py run evidence xcodegen-install brew install xcodegen
@@ -104,22 +112,32 @@ jobs:
         run: |
           python3 scripts/ci-evidence.py run evidence build xcodebuild -quiet \
             -project OpenScout.xcodeproj -scheme OpenScout -configuration Debug \
-            -derivedDataPath build -destination 'platform=macOS,arch=arm64' CODE_SIGNING_ALLOWED=NO build
+            -derivedDataPath build -destination 'generic/platform=macOS' 'ARCHS=arm64 x86_64' \
+            ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
       - name: Compile unsigned Release configuration
         run: |
           python3 scripts/ci-evidence.py run evidence release-build xcodebuild -quiet \
             -project OpenScout.xcodeproj -scheme OpenScout -configuration Release \
-            -derivedDataPath build -destination 'platform=macOS,arch=arm64' CODE_SIGNING_ALLOWED=NO build
+            -derivedDataPath build -destination 'generic/platform=macOS' 'ARCHS=arm64 x86_64' \
+            ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
       - name: Check bundle layout
         run: |
-          app="$PWD/build/Build/Products/Debug/OpenScout.app"
-          test -x "$app/Contents/MacOS/OpenScoutHelper"
-          test -f "$app/Contents/Library/LaunchAgents/com.jaredjordan.openscout.helper.plist"
-          test -f "$app/Contents/Resources/CHANGELOG.md"
-          plutil -lint "$app/Contents/Library/LaunchAgents/com.jaredjordan.openscout.helper.plist" > evidence/bundle-layout.log
+          for configuration in Debug Release; do
+            app="$PWD/build/Build/Products/$configuration/OpenScout.app"
+            echo "$configuration" >> evidence/bundle-layout.log
+            test -f "$app/Contents/Resources/CHANGELOG.md"
+            plutil -lint "$app/Contents/Library/LaunchAgents/com.jaredjordan.openscout.helper.plist" >> evidence/bundle-layout.log
+            for executable in OpenScout OpenScoutHelper; do
+              binary="$app/Contents/MacOS/$executable"
+              test -x "$binary"
+              echo "$executable" >> evidence/bundle-layout.log
+              lipo -archs "$binary" >> evidence/bundle-layout.log
+              lipo "$binary" -verify_arch arm64 x86_64
+            done
+          done
       - name: Seal evidence
         if: always()
-        run: python3 scripts/ci-evidence.py manifest evidence build.log release-build.log bundle-layout.log
+        run: python3 scripts/ci-evidence.py manifest evidence build.log release-build.log bundle-layout.log architecture.log macos-version.log
       - name: Keep evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -130,13 +148,17 @@ jobs:
           retention-days: 90
 
   real-tools:
-    name: Real ClamAV and codesign (macOS)
-    runs-on: macos-15
+    name: Real ClamAV and codesign (macOS 15 Intel)
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Record revision and runner
-        run: python3 scripts/ci-evidence.py provenance evidence
+        run: |
+          python3 scripts/ci-evidence.py provenance evidence
+          python3 scripts/ci-evidence.py run evidence architecture uname -m
+          test "$(cat evidence/architecture.log)" = x86_64
+          python3 scripts/ci-evidence.py run evidence macos-version sw_vers
       - name: Install ClamAV
         run: |
           python3 scripts/ci-evidence.py run evidence clamav-install brew install clamav
@@ -166,7 +188,8 @@ jobs:
         if: always()
         run: |
           python3 scripts/ci-evidence.py manifest evidence real-tools.log real-tools.xml \
-            real-tools-summary.json concurrency.xml concurrency-summary.json clamav-probe.log signature-probe.log
+            real-tools-summary.json concurrency.xml concurrency-summary.json clamav-probe.log signature-probe.log \
+            architecture.log macos-version.log
       - name: Keep evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

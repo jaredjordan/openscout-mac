@@ -12,7 +12,7 @@ SwiftPM's parallel xUnit writer does not encode XCTSkip. The workflow therefore 
 
 Every substantive job records checkout SHA, PR head/base, run/attempt, runner image/architecture and command exit codes. Required logs/XML/summaries must exist before the evidence manifest is generated. Artifact upload uses `if: always()` and errors for no files. A canceled job that never acquired a runner will not have artifacts and cannot satisfy the aggregate. Retention is 90 days; a release record must preserve required artifacts before expiry.
 
-The app job compiles unsigned Debug and Release configurations. It does not prove code signing, notarization, helper authorization or native behavior. Those remain separate release gates. Homebrew/toolchain versions and logs are retained, but dependency advisories and complete reproducible binary builds remain outside this change.
+The app job compiles unsigned Debug and Release configurations for both arm64 and x86_64 and verifies both slices in the main executable and embedded helper. It does not prove code signing, notarization, helper authorization or ARM runtime behavior. Those remain separate release gates. Homebrew/toolchain versions and logs are retained, but dependency advisories and complete reproducible binary builds remain outside this change.
 
 ## CI runner tournament
 
@@ -37,6 +37,15 @@ infrastructure remains a separate provisioning decision.
 
 Cancellation semantics: https://docs.github.com/en/actions/reference/workflows-and-actions/expressions
 and https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-jobs .
+
+Candidate 3's real-tools job again received no runner and was canceled after 15 minutes
+and one second. Its later ARM core job passed, showing why this must be distinguished
+from a source assertion failure. Candidate 4 therefore uses the independently reviewed
+[explicit Intel fallback](remediation/council-runner-fallback-review.md): all three macOS
+jobs use `macos-15-intel`, assert x86_64, retain OS/architecture evidence, and keep the six
+required job IDs and serial topology. No check is waived. Availability must still be
+measured. Native Intel tests and universal compilation do not establish ARM runtime or
+macOS 14 coverage on the final workflow revision.
 
 ## Smoke oracle tournament
 

@@ -39,6 +39,34 @@ final class QuickScanTests: XCTestCase {
         XCTAssertEqual(Set(runner.singles), [long, broken])
     }
 
+    func testALargeBatchNeverHidesFailuresOrSkippedFiles() {
+        let files = (0..<1_000).map { "/d/\($0)" }
+        func report(_ result: CommandResult) -> ScanReport {
+            let runner = FakeRunner()
+            runner.results["/c"] = result
+            let engine = ClamAVEngine(clamscanPath: "/c", databaseDirectory: "/db", runner: runner)
+            let report = ScanService(engines: [engine]).scan(paths: files)
+            XCTAssertEqual(runner.calls.count, 1)
+            XCTAssertTrue(runner.calls[0].1.contains { $0.hasPrefix("--file-list=") })
+            return report
+        }
+        for failure in [CommandResult(exitCode: -1, stdout: "", timedOut: true),
+                        CommandResult(exitCode: 127, stdout: ""),
+                        CommandResult(exitCode: 2, stdout: "", stderr: "ERROR: Malformed database"),
+                        CommandResult(exitCode: 2, stdout: ""),
+                        CommandResult(exitCode: 1, stdout: "")] {
+            let failed = report(failure)
+            XCTAssertEqual(failed.engineErrors.count, 1, "exit \(failure.exitCode)")
+            XCTAssertFalse(failed.isClean, "exit \(failure.exitCode)")
+        }
+        let mixed = report(CommandResult(
+            exitCode: 2, stdout: "/d/1: Bad FOUND\n/d/2: Heuristics.Limits.Exceeded.MaxScanSize FOUND\n",
+            stderr: "/d/3: Access denied\nERROR: engine trouble\n"))
+        XCTAssertEqual(mixed.findings.map(\.evidence.path), ["/d/1"])
+        XCTAssertEqual(mixed.skipped, ["/d/2", "/d/3"])
+        XCTAssertEqual(mixed.engineErrors.count, 1)
+    }
+
     func testAnInterruptedScanIsNeverCleanAndKeepsWhatItFound() {
         let runner = FakeRunner()
         runner.results["/c"] = CommandResult(exitCode: -1, stdout: "/a: Bad FOUND\n", interrupted: true)
@@ -82,6 +110,15 @@ final class QuickScanTests: XCTestCase {
         XCTAssertTrue(scan.items.isEmpty)
         XCTAssertEqual(scan.unreadable.map { URL(fileURLWithPath: $0).lastPathComponent },
                        ["com.example.junk.plist", "com.example.nolabel.plist"], "anything with contents is still reported")
+
+        // Once an empty file gains contents it's a new startup item, and one that can't be read at
+        // all is still reported.
+        let item = #"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>x</string><key>Program</key><string>/x</string></dict></plist>"#
+        try Data(item.utf8).write(to: dir.appendingPathComponent("com.example.empty.plist"))
+        try FileManager.default.createSymbolicLink(atPath: dir.path + "/com.example.locked.plist", withDestinationPath: "/nonexistent")
+        let later = StartupItemScanner.scan(directories: [dir])
+        XCTAssertEqual(StartupDiff.between(old: scan.items, new: later.items).added.map(\.label), ["x"])
+        XCTAssertTrue(later.unreadable.contains { $0.hasSuffix("com.example.locked.plist") })
     }
 }
 

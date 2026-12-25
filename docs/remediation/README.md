@@ -115,6 +115,13 @@ evidence/documentation changes; app sources are unchanged from candidate 3. Both
 configurations must contain ARM and Intel slices, but final-head ARM runtime and signed
 release evidence remain distinct gates. See the delivered final run ledger.
 
+Candidate 5 corrects the Intel fallback's missed Homebrew distribution constraint:
+current ClamAV/XcodeGen packages have no Intel macOS bottles. Intel core tests remain;
+the two Homebrew-dependent jobs move to explicitly labeled ARM macOS 26. Candidate 4's
+lengthy installation had not produced a terminal failure when this correction was
+prepared. If its run is superseded, that cancellation is caused by this branch update,
+not evidence of an installation or provider failure. Application sources are unchanged.
+
 ## Full control-family matrix
 
 This matrix preserves broader launch coverage without pretending unrelated cloud controls

@@ -47,6 +47,15 @@ required job IDs and serial topology. No check is waived. Availability must stil
 measured. Native Intel tests and universal compilation do not establish ARM runtime or
 macOS 14 coverage on the final workflow revision.
 
+Candidate 5 corrects a missed prerequisite in candidate 4: current Homebrew ClamAV and
+XcodeGen metadata contain ARM macOS bottles but no Intel macOS bottles, and Homebrew
+classifies Intel macOS as Tier 3. Core tests remain on Intel macOS 15 without installing
+Homebrew packages. Real-tools and app use explicit ARM `macos-26` with an `arm64` guard
+and matching available bottles. The serial topology, six gate IDs and universal build
+checks remain unchanged. A different image label is not evidence of independent capacity.
+Final native coverage is complementary (Intel 15 core, ARM 26 tools), not a complete
+OS-by-architecture matrix; macOS 14, ARM 15 and signed native release coverage remain open.
+
 ## Smoke oracle tournament
 
 | Contender | Positive evidence | Failure mode | Decision |

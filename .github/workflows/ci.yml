@@ -88,10 +88,10 @@ jobs:
           retention-days: 90
 
   app:
-    name: App and helper build (macOS 15 Intel, universal binaries)
+    name: App and helper build (macOS 26 ARM, universal binaries)
     needs: core-macos
     if: ${{ !cancelled() }}
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -99,7 +99,7 @@ jobs:
         run: |
           python3 scripts/ci-evidence.py provenance evidence
           python3 scripts/ci-evidence.py run evidence architecture uname -m
-          test "$(cat evidence/architecture.log)" = x86_64
+          test "$(cat evidence/architecture.log)" = arm64
           python3 scripts/ci-evidence.py run evidence macos-version sw_vers
       - name: Install XcodeGen
         run: |
@@ -148,8 +148,8 @@ jobs:
           retention-days: 90
 
   real-tools:
-    name: Real ClamAV and codesign (macOS 15 Intel)
-    runs-on: macos-15-intel
+    name: Real ClamAV and codesign (macOS 26 ARM)
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -157,7 +157,7 @@ jobs:
         run: |
           python3 scripts/ci-evidence.py provenance evidence
           python3 scripts/ci-evidence.py run evidence architecture uname -m
-          test "$(cat evidence/architecture.log)" = x86_64
+          test "$(cat evidence/architecture.log)" = arm64
           python3 scripts/ci-evidence.py run evidence macos-version sw_vers
       - name: Install ClamAV
         run: |

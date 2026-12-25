@@ -1,0 +1,27 @@
+{
+  "scope": "static exact-diff and synthetic guard checks; no native build/runtime/installation claim",
+  "workflow_sha256": "5109d1101249363b455cff366e42dd4504d69c4ce03958c584ea50c93540e2d5",
+  "checks": [
+    {
+      "check": "exact-change-only-two-job-labels-and-architecture-guards",
+      "result": "PASS"
+    },
+    {
+      "check": "core-intel15-aggregate-topology-and-universal-build-unchanged",
+      "result": "PASS"
+    },
+    {
+      "check": "all-run-block-bash-syntax",
+      "steps": 35,
+      "result": "PASS"
+    },
+    {
+      "check": "changed-arm-host-guard-arm64",
+      "result": "PASS"
+    },
+    {
+      "check": "changed-arm-host-guard-x86_64",
+      "result": "REJECTED"
+    }
+  ]
+}

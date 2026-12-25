@@ -11,8 +11,12 @@ RESULTS="$HOME/Desktop/openscout-smoke-results.txt"
 STATE="$HOME/Library/Application Support/OpenScout/state.json"
 LABEL="com.jaredjordan.openscout.helper"
 TARGET="gui/$(id -u)/$LABEL"
-TEST_PLIST="$HOME/Library/LaunchAgents/com.update.helper.plist"
-EICAR_FILE="$HOME/Downloads/openscout-eicar-test.txt"
+# New names on every run. Findings stay in the state file, so a reused name would let an old
+# finding pass checks 6 and 9.
+RUN=$(date +%Y%m%d%H%M%S)
+TEST_LABEL="com.openscout.smoke$RUN"
+TEST_PLIST="$HOME/Library/LaunchAgents/$TEST_LABEL.plist"
+EICAR_FILE="$HOME/Downloads/openscout-eicar-$RUN.txt"
 
 : > "$RESULTS"
 pass() { echo "PASS  $1" | tee -a "$RESULTS"; }
@@ -81,8 +85,8 @@ else
 fi
 
 # 6. Startup item detection
-cp tests/OpenScoutCoreTests/Fixtures/com.update.helper.plist "$TEST_PLIST"
-if wait_for 20 grep -q "com.update.helper" "$STATE"; then
+sed "s/com.update.helper/$TEST_LABEL/" tests/OpenScoutCoreTests/Fixtures/com.update.helper.plist > "$TEST_PLIST"
+if wait_for 20 grep -q "$TEST_LABEL" "$STATE"; then
   pass "Check 6: new startup item recorded as a finding within 20 seconds"
 else
   fail "Check 6: no finding for the test startup item after 20 seconds"
@@ -99,7 +103,7 @@ fi
 
 # 9. Download detection with the standard EICAR test string (harmless by design)
 printf '%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' > "$EICAR_FILE"
-if wait_for 60 grep -q "openscout-eicar-test.txt" "$STATE"; then
+if wait_for 60 grep -q "$(basename "$EICAR_FILE")" "$STATE"; then
   pass "Check 9: EICAR test file in Downloads produced a finding"
 else
   fail "Check 9: no finding for the EICAR test file after 60 seconds"

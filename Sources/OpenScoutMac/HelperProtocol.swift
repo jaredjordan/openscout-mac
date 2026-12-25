@@ -1,6 +1,9 @@
 import Foundation
 import OpenScoutCore
 
+/// Preserve the existing Mac module spelling while the shared value lives in Core.
+public typealias ActivityEntry = OpenScoutCore.ActivityEntry
+
 /// Mach service the helper listens on. Declared in the helper's launchd plist.
 public enum HelperIdentity {
     public static let machServiceName = "com.jaredjordan.openscout.helper"
@@ -66,18 +69,6 @@ public struct HeldDefinitionsSummary: Codable, Equatable, Sendable {
         self.version = version
         self.flagged = flagged
         self.heldAt = heldAt
-    }
-}
-
-public struct ActivityEntry: Codable, Equatable, Identifiable, Sendable {
-    public var id: UUID
-    public var date: Date
-    public var text: String
-
-    public init(id: UUID = UUID(), date: Date = Date(), text: String) {
-        self.id = id
-        self.date = date
-        self.text = text
     }
 }
 

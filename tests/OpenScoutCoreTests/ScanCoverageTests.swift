@@ -25,6 +25,44 @@ final class ScanCoverageTests: XCTestCase {
         XCTAssertTrue(result.gaps.isEmpty)
     }
 
+    func testParentAliasCannotBypassExclusionPolicyInEitherDirection() throws {
+        let directory = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let parent = directory.appendingPathComponent("real-parent", isDirectory: true)
+        let root = parent.appendingPathComponent("root", isDirectory: true)
+        let cache = root.appendingPathComponent("Cache", isDirectory: true)
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        let kept = root.appendingPathComponent("keep.txt")
+        try Data("keep".utf8).write(to: kept)
+        try Data("excluded bytes".utf8).write(to: cache.appendingPathComponent("ignored.txt"))
+        let alias = directory.appendingPathComponent("parent-alias", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: parent)
+        // The requested root itself is a real directory; only its parent is an alias.
+        let aliasRoot = alias.appendingPathComponent("root", isDirectory: true)
+        let aliasCache = aliasRoot.appendingPathComponent("Cache", isDirectory: true)
+        let canonicalRoot = root.resolvingSymlinksInPath().standardizedFileURL
+        let canonicalCache = cache.resolvingSymlinksInPath().standardizedFileURL.path
+        for (requestedRoot, exclusion) in [(aliasRoot, canonicalCache), (canonicalRoot, aliasCache.path)] {
+            let result = ScanFileEnumerator.enumerate(roots: [requestedRoot], excluded: [exclusion])
+            XCTAssertEqual(result.files, [requestedRoot.appendingPathComponent("keep.txt").path])
+            XCTAssertEqual(result.excluded, [requestedRoot.appendingPathComponent("Cache").path])
+            XCTAssertTrue(result.gaps.isEmpty)
+        }
+    }
+
+    func testExplicitSymlinkRootStillFailsClosed() throws {
+        let directory = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let target = directory.appendingPathComponent("target", isDirectory: true)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        try Data("outside requested root".utf8).write(to: target.appendingPathComponent("file"))
+        let alias = directory.appendingPathComponent("root-alias", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: target)
+        let result = ScanFileEnumerator.enumerate(roots: [alias])
+        XCTAssertTrue(result.files.isEmpty)
+        XCTAssertEqual(result.gaps.count, 1)
+    }
+
     func testInterruptedAndSkippedCoverageNeverCountsComplete() {
         let now = Date()
         let gap = CoverageGap(path: "/fixture", reason: "Not fully scanned")

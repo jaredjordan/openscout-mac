@@ -94,6 +94,20 @@ codesign and its sanitizer step succeeded in that first run; macOS core/app were
 queued when the next candidate was prepared. Do not combine results from different
 commits into a current-head green claim. See the delivered run ledger for final results.
 
+Candidate 2, [run 51860259301](https://github.com/jaredjordan/openscout-mac/actions/runs/51860259301),
+commit `7af33923a4613c0ef0f368d43aef0c34067748d2`, passed Linux core (140 executed,
+six optional skips), paired replay (12 baseline cases, 11 failing; identical 12 cases
+passing after), script checks, real Mac tools/sanitizer, unsigned Debug/Release app builds,
+and changelog. macOS core exposed an actual exclusion mismatch between `/var` and
+`/private/var`; its failure correctly failed the required aggregate. The Mac runner was
+acquired after waiting, so the prepared Intel fallback was not applied.
+
+Candidate 3 normalizes policy comparisons while preserving requested-root path spelling.
+The original failing Mac test method is unchanged and its digest is recorded in
+[the failure receipt](evidence/macos-alias-receipt.json). Added tests cover alias direction,
+symlink-root refusal and the real persisted-state codec. Exact-candidate runtime results
+remain governed by the final run ledger, not by these earlier successful checks.
+
 ## Full control-family matrix
 
 This matrix preserves broader launch coverage without pretending unrelated cloud controls

@@ -2,54 +2,6 @@ import Foundation
 import OpenScoutCore
 import OpenScoutMac
 
-/// Everything the helper persists between launches.
-struct PersistedState: Codable {
-    var findings: [Finding] = []
-    var startupBaseline: [StartupItem] = []
-    var lastQuickScan: Date?
-    var lastFullScan: Date?
-    var lastClamAVCheck: Date?
-    var lastDefinitionsUpdate: Date?
-    var settings = ScanSettings()
-    var activity: [ActivityEntry] = []
-    /// Engine problems from the most recent scheduled or manual scan. Cleared only when a
-    /// scan completes with every engine working. Any problem means "Not fully protected".
-    var lastScanProblems: [String] = []
-    /// Engine problems from the most recent Downloads check, kept separately so a clean
-    /// download can't hide a failed scan.
-    var downloadProblems: [String] = []
-    /// Changes atomically with download failures; recovery compares this inside StateStore.update.
-    var downloadFailureGeneration: UUID?
-    /// Result of the last `clamscan --version` self-test.
-    var engineSelfTestPassed: Bool = false
-    var lastScanCoverage: ScanCoverage?
-
-    init() {}
-
-    private enum CodingKeys: String, CodingKey {
-        case findings, startupBaseline, lastQuickScan, lastFullScan, lastClamAVCheck, lastDefinitionsUpdate
-        case settings, activity, lastScanProblems, downloadProblems, downloadFailureGeneration, engineSelfTestPassed, lastScanCoverage
-    }
-
-    /// Additive schema upgrades preserve existing findings rather than resetting the whole file.
-    init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        findings = try values.decodeIfPresent([Finding].self, forKey: .findings) ?? []
-        startupBaseline = try values.decodeIfPresent([StartupItem].self, forKey: .startupBaseline) ?? []
-        lastQuickScan = try values.decodeIfPresent(Date.self, forKey: .lastQuickScan)
-        lastFullScan = try values.decodeIfPresent(Date.self, forKey: .lastFullScan)
-        lastClamAVCheck = try values.decodeIfPresent(Date.self, forKey: .lastClamAVCheck)
-        lastDefinitionsUpdate = try values.decodeIfPresent(Date.self, forKey: .lastDefinitionsUpdate)
-        settings = try values.decodeIfPresent(ScanSettings.self, forKey: .settings) ?? ScanSettings()
-        activity = try values.decodeIfPresent([ActivityEntry].self, forKey: .activity) ?? []
-        lastScanProblems = try values.decodeIfPresent([String].self, forKey: .lastScanProblems) ?? []
-        downloadProblems = try values.decodeIfPresent([String].self, forKey: .downloadProblems) ?? []
-        downloadFailureGeneration = try values.decodeIfPresent(UUID.self, forKey: .downloadFailureGeneration)
-        engineSelfTestPassed = try values.decodeIfPresent(Bool.self, forKey: .engineSelfTestPassed) ?? false
-        lastScanCoverage = try values.decodeIfPresent(ScanCoverage.self, forKey: .lastScanCoverage)
-    }
-}
-
 /// Where OpenScout keeps its data. Owner-only.
 enum Paths {
     static let fileManager = FileManager.default

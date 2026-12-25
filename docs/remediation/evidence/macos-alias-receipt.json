@@ -1,0 +1,11 @@
+{
+  "before_commit": "7af33923a4613c0ef0f368d43aef0c34067748d2",
+  "run_id": 51860259301,
+  "job_id": 160338533603,
+  "method": "ScanCoverageTests.testPolicyExclusionIsReportedSeparatelyFromFailure",
+  "unchanged_method_sha256": "b5fc85180301204efbeb04e20f72c1c8e60b312f741e92cd03b331c0d310b8d1",
+  "before": "failed: excluded Cache/ignored.txt was scanned; /var versus /private/var output mismatch",
+  "after": "pending candidate3 Mac execution",
+  "before_artifact_id": 17877857178,
+  "before_artifact_sha256": "aeeedf7830081594b88a12da8c6f8a7d87f95a251a1b291e52605a0559295e8b"
+}

@@ -9,11 +9,11 @@
   },
   {
     "path": "App/OpenScoutHelper/HelperState.swift",
-    "sha256": "d695a83ed7fa81b506a1b58fc3d540526276bc4ea9ff0b2990fc61a8b39000e0"
+    "sha256": "68c295e9d26d2ee0713768d00726a7e8940c4478a4c7099ae2506f6fc5ddc288"
   },
   {
     "path": "Sources/OpenScoutCore/ScanCoverage.swift",
-    "sha256": "86d18316fdc03612dc8b0071ebb9e810267e9c50f821ab2a7f9318c8ad62511c"
+    "sha256": "d3be5f68eaffe8149256542e897bc211a5249e2049322a6fc92e84fedbc08944"
   },
   {
     "path": "Sources/OpenScoutCore/ScanService.swift",
@@ -46,5 +46,22 @@
   {
     "path": "tests/OpenScoutCoreTests/DownloadRecoveryGenerationTests.swift",
     "sha256": "467eed1459bae40b0ebafdc0c90c996a8bb45bd6ca8c9629ec21415c509596cf"
+  },
+  {
+    "path": "Sources/OpenScoutCore/PersistedState.swift",
+    "sha256": "563e6f961d25850e1323d38ab23107409ffd7020c4fa418e0eb125977ec057e3",
+    "coordinator_note": "Removed one extra trailing blank line after source review; no semantic change."
+  },
+  {
+    "path": "Sources/OpenScoutMac/HelperProtocol.swift",
+    "sha256": "bfa9a115b651255cf11b85ab5ec6d2ab6857c2687ceaa3de06b4b347faf2f8c7"
+  },
+  {
+    "path": "tests/OpenScoutCoreTests/PersistedStateMigrationTests.swift",
+    "sha256": "b39977899cae45e7e8b32a71cbe5a8a4c8692f49b3637e09246f7d6b4f34e718"
+  },
+  {
+    "path": "tests/OpenScoutCoreTests/ScanCoverageTests.swift",
+    "sha256": "8da1b6e5981b6eabf53b3e535dfcd1f0bef9eccb5a6800ad9bb075692baf9d8f"
   }
 ]

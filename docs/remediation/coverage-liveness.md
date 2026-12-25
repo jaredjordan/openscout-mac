@@ -42,9 +42,13 @@ Winner challenge: retained gaps can keep the mark degraded until complete recove
 
 `ScanCoverageTests` adds missing required root, explicit exclusion, absent optional root, interrupted coverage and enumeration cancellation checks. `CoalescingWorkTests` blocks a download worker while verifying an independent startup worker runs, and saturates a pending queue to verify one rescan plus an immediate health callback.
 
+Candidate 2 macOS core run `51860259301`, job `160338533603`, exposed an actual exclusion bug: Foundation enumerated `/private/var/...` while the requested root and cache policy used `/var/...`, so the cache file was scanned. The fix compares canonical policy paths and maps reported paths back to the requested root. The previously failing `testPolicyExclusionIsReportedSeparatelyFromFailure` remains unchanged for direct before/after evidence. Additional tests use a synthetic parent symlink in both directions to prove exclusions cannot be bypassed by spelling, and retain rejection of an explicitly symlinked root. The subsequent candidate must pass these tests on both platforms; source changes alone are not a pass claim.
+
 `RecoveryProblemsTests` deterministically interleaves a scan-generation capture, a newer loss, and the older completion for both channels. It also checks a loss during an initially healthy scan and isolation of monitor/other-channel errors. These tests do not replace native FSEvents callback integration evidence.
 
 `DownloadRecoveryGenerationTests` publishes a newer download failure between scan start and its completion mutation, then verifies that the original recovery token cannot clear that failure. It covers complete/incomplete scans and optional-generation migration decisions; native persisted-state migration remains a separate gate.
+
+`PersistedState` and its pure `ActivityEntry` dependency now live in core, with unchanged JSON keys. `PersistedStateMigrationTests` decodes an explicit synthetic legacy JSON fixture, checks preservation of findings/startup items/settings/activity/timestamps and existing problems, checks absent new-field defaults, rejects malformed/type-invalid data, and round-trips coverage/generation fields. AllowStore remains separate. These tests exercise the real value type, not a replica; filesystem writes, application restart, and StateStore error reporting remain native evidence requirements.
 
 Local `git diff --check` passed. This workspace has no Swift compiler or macOS runtime, so **Swift and native behavioral verification are BLOCKED locally**. The root task's CI replay must establish the actual failing-before/passing-after result; this file deliberately does not claim it has run. Native helper state migration/write-failure and FSEvents tests remain required even after core unit tests pass.
 
@@ -52,7 +56,7 @@ Local `git diff --check` passed. This workspace has no Swift compiler or macOS r
 
 - Immutable definition generation per scan and matching evidence version are not implemented in this focused change. Scans still use the mutable current-directory path; A09 remains open for that subfinding.
 - The definition store still holds a lock during corpus validation; the status path avoids it through a cache. Other definition-store consumers can still wait.
-- Saved-state changes are not covered by a package test target for the helper yet. Require older-state fixtures, malformed state preservation, write failure and restart tests on macOS.
+- Pure saved-state decoding/encoding now has portable migration tests; execute them in CI. Require StateStore malformed-file preservation, write failure and restart tests on macOS before claiming durable I/O recovery.
 - Monitoring startup failures require a restart, with a persistent visible problem. Automated restart/backoff is not implemented.
 - Startup signature checks themselves can be slow; separated/coalesced queues are not measured latency certification. Full native slow-engine, event-overflow, FDA, stop/pause and XPC polling recordings remain release gates.
 - Same-user tampering, engine identity, cryptographic state authentication and privileged ownership remain under issue #40; no closure is claimed.

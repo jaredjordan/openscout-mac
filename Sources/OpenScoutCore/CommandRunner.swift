@@ -43,8 +43,8 @@ public struct ProcessCommandRunner: CommandRunner {
     public init(shouldInterrupt: (@Sendable () -> Bool)? = nil) { self.shouldInterrupt = shouldInterrupt }
 
     public func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) -> CommandResult {
-        // A scan makes many runs inside one block on a queue, and Foundation holds each run's pipes
-        // until that block ends. Without a pool per run, two files stayed open for every run.
+        // A scan makes many runs inside one block on a queue. runOnce closes its own pipes, and the
+        // pool also frees what Foundation keeps for each run before the block ends.
         #if canImport(ObjectiveC)
         return autoreleasepool { runOnce(executable, arguments, timeout: timeout) }
         #else
@@ -63,6 +63,14 @@ public struct ProcessCommandRunner: CommandRunner {
         let err = Pipe()
         process.standardOutput = out
         process.standardError = err
+        // Close this side of both pipes on every way out, including a failed start, a timeout and a
+        // stop. Linux has no autorelease pool, so without this two files stayed open for every run.
+        defer {
+            out.fileHandleForReading.readabilityHandler = nil
+            err.fileHandleForReading.readabilityHandler = nil
+            try? out.fileHandleForReading.close()
+            try? err.fileHandleForReading.close()
+        }
 
         let outCollector = OutputCollector(limit: Self.maxOutputBytes)
         let errCollector = OutputCollector(limit: Self.maxOutputBytes)

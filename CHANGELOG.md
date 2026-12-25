@@ -4,6 +4,11 @@ Every change to OpenScout is listed here, including detections that were added o
 
 ## [Unreleased]
 
+## [0.1.0-alpha.8] - 2026-12-25
+
+### Fixed
+- Each tool run now closes its own output files when it ends, also after a timeout, a stop or a failed start. Before this, the core library kept two files open per run on Linux.
+
 ## [0.1.0-alpha.7] - 2026-12-25
 
 ### Fixed

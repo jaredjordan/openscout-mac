@@ -4,6 +4,22 @@ Every change to OpenScout is listed here, including detections that were added o
 
 ## [Unreleased]
 
+## [0.1.0-alpha.9] - 2026-12-25
+
+Remediation candidate on a separate branch. Not merged, tagged, signed or released.
+
+### Fixed
+- Incomplete scans and unknown Full Disk Access no longer qualify as All clear. Coverage gaps remain visible and do not advance successful scan timestamps.
+- Allow and Revoke only change their in-memory decisions after the updated list has been saved.
+- Quarantine and Restore use pinned file descriptors and exclusive moves, reject changed evidence and unsafe record metadata, and retain recovery metadata after interrupted operations. Moves across volumes are refused safely.
+- ZIP directories that are truncated, have inconsistent counts, or hide behind an ambiguous empty end record are listed as not fully scanned.
+- Smoke checks require actual current-run findings and installed definitions evidence; any failed check produces a failed exit status.
+- Required CI checks have a fail-closed aggregate and retain logs, revision metadata and test evidence. Regression replay verifies assertion failures on the audited commit before accepting the fixed tests.
+
+### Verification limits
+- Same-user tampering remains the accepted 0.1 limitation tracked in #40; these filesystem safety changes do not close it.
+- Signed-release XPC, native UI, macOS support-matrix and live watcher behavior require their own native evidence. See docs/remediation/native-release-gates.md and the remediation ledger.
+
 ## [0.1.0-alpha.8] - 2026-12-25
 
 ### Fixed

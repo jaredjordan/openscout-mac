@@ -9,7 +9,7 @@ Rules for agents working in this repo:
 - External tools run through `CommandRunner` with an argument array and `--` before paths. Never through a shell.
 - Every finding carries full evidence: path, SHA-256, engine, rule ID, match, definitions version, signer.
 - An engine failure is never reported as clean.
-- Full Disk Access unknown is not denied, but denied always shows "Not fully protected".
+- Full Disk Access unknown is not denied, but both unknown and denied prevent "All clear". Preserve the distinction in status and evidence.
 - Core logic goes in `Sources/OpenScoutCore` with tests in `tests/`. It must build on Linux.
 - ClamAV (GPLv2) is never linked. It runs as a separate process.
 - Version every iteration. Each change you ship bumps the version in `VERSION`, moves its notes from `[Unreleased]` into a new dated CHANGELOG.md release, increments `CURRENT_PROJECT_VERSION` in `project.yml`, and gets a `v<version>` git tag on the default branch after merge. Before beta: `0.1.0-alpha.N`, raising N by one each time. Rules in docs/decisions/0004-versioning.md.

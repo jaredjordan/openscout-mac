@@ -80,7 +80,7 @@ final class PolicyTests: XCTestCase {
         XCTAssertEqual(mark(true, true, 0, 0.41), .scanning)
         XCTAssertEqual(mark(true, true, 0, nil, now.addingTimeInterval(-5 * 86400)), .stale)
         XCTAssertEqual(mark(true), .clear)
-        XCTAssertEqual(mark(nil), .clear, "unknown Full Disk Access isn't a denial")
+        XCTAssertEqual(mark(nil), .unprotected, "unknown access cannot establish complete coverage")
         let broken = ProtectionInputs(fullDiskAccess: true, helperRunning: true, openFindings: 0, scanProgress: nil,
                                       lastDefinitionsUpdate: fresh, enginesHealthy: false)
         XCTAssertEqual(ProtectionState.mark(for: broken, now: now), .unprotected, "no working engine is never All clear")

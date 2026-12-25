@@ -6,14 +6,22 @@ OpenScout is free, with no paid tier, trial, account, ads or telemetry. Every ch
 
 ## Status
 
-Current version: 0.1.0-alpha.8 (pre-beta). Every iteration gets a new version, a CHANGELOG.md entry and a git tag. See [docs/decisions/0004-versioning.md](docs/decisions/0004-versioning.md). Version 0.1 is in development. See the open [issues](https://github.com/jaredjordan/openscout-mac/issues) and the milestones v1, v2 and v3. Live blocking waits on Apple's Endpoint Security approval.
+Current source version: 0.1.0-alpha.9 (unreleased remediation candidate, pre-beta). Every iteration gets a new version, a CHANGELOG.md entry and a git tag. See [docs/decisions/0004-versioning.md](docs/decisions/0004-versioning.md). Version 0.1 is in development. See the open [issues](https://github.com/jaredjordan/openscout-mac/issues) and the milestones v1, v2 and v3. Live blocking waits on Apple's Endpoint Security approval.
 
 ## Known limitations in 0.1
 
 - **Same-user tampering is out of scope.** Malware that already runs under your account can change OpenScout's own files or its scan engines. OpenScout makes that harder and reports broken engines, but it can't prevent it until a root-owned component ships. See [ADR 0002](docs/decisions/0002-helper-architecture.md) and [#40](https://github.com/jaredjordan/openscout-mac/issues/40).
 - **Scanning depends on Homebrew.** ClamAV and YARA must be installed with `brew install clamav yara`. Without them OpenScout reads "Not fully protected". Bundling the engines inside the signed app is tracked in #40.
-- **No live blocking.** OpenScout detects within seconds but can't stop a program before it runs until Apple grants the Endpoint Security entitlement (#23).
+- **No live blocking.** Startup detection targets seconds, but latency under load requires native verification. OpenScout cannot stop a program before it runs; Endpoint Security integration is planned (#23).
 - **No YARA rules yet.** None ship until each rule set's license is confirmed (#6).
+
+## Verification status
+
+The PR description's historical passing-CI and alpha.2 claims are stale. Run 51560239554 tested
+alpha.6; run 51825094412 tested alpha.8. Both failed because hosted macOS runners were not
+acquired for required jobs. Linux success and an earlier app build cannot replace current-head
+macOS checks. See [remediation evidence](docs/remediation/README.md) for candidate results and
+remaining gates; no release readiness is implied by this source version.
 
 ## How it's built
 

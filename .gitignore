@@ -65,3 +65,8 @@ fastlane/test_output
 OpenScout.xcodeproj/
 .swiftpm/
 .build/
+
+# Transient verification output (reviewed evidence lives under docs/remediation).
+evidence/
+__pycache__/
+*.pyc

@@ -1,7 +1,9 @@
 import Foundation
 
 public struct ScanReport: Equatable, Sendable {
+    /// Files for which every configured engine completed without a coverage gap.
     public var scannedFiles: Int
+    public var attemptedFiles: Int = 0
     public var findings: [Finding]
     /// Engines that failed. A failed engine is reported, never treated as "nothing found".
     public var engineErrors: [String]
@@ -10,7 +12,8 @@ public struct ScanReport: Equatable, Sendable {
     /// The scan was stopped or paused partway. These files haven't all been scanned.
     public var interrupted = false
 
-    public var isClean: Bool { findings.isEmpty && engineErrors.isEmpty && !interrupted }
+    public var hasCompleteCoverage: Bool { engineErrors.isEmpty && skipped.isEmpty && !interrupted }
+    public var isClean: Bool { findings.isEmpty && hasCompleteCoverage }
 }
 
 /// Runs every engine over a set of files and turns matches into findings.
@@ -30,7 +33,7 @@ public struct ScanService: Sendable {
     public func scan(paths: [String], now: Date = Date()) -> ScanReport {
         // With no engine, nothing was scanned. That must never read as clean.
         guard !engines.isEmpty else {
-            return ScanReport(scannedFiles: 0, findings: [], engineErrors: [Self.noEnginesError])
+            return ScanReport(scannedFiles: 0, attemptedFiles: paths.count, findings: [], engineErrors: [Self.noEnginesError])
         }
         var findings: [Finding] = []
         var errors: [String] = []
@@ -50,8 +53,11 @@ public struct ScanService: Sendable {
                                                        definitionsVersion: definitionsVersion, now: now))
             }
         }
-        return ScanReport(scannedFiles: paths.count, findings: findings, engineErrors: errors,
-                          skipped: Array(Set(skipped)).sorted(), interrupted: interrupted)
+        let uniqueSkipped = Array(Set(skipped)).sorted()
+        // A failed/interrupted engine does not establish which inputs it fully checked.
+        let completed = errors.isEmpty && !interrupted ? max(0, Set(paths).count - Set(uniqueSkipped).count) : 0
+        return ScanReport(scannedFiles: completed, attemptedFiles: Set(paths).count, findings: findings, engineErrors: errors,
+                          skipped: uniqueSkipped, interrupted: interrupted)
     }
 }
 

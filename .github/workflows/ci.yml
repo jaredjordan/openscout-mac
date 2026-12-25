@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/pr39-evidence-safety-council]
   pull_request:
 
 permissions:
@@ -12,98 +12,227 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+  BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+
+# Action commit SHAs resolved from the official v4 refs on 2026-12-25.
+# Upgrades require review; retain current runtime warnings as evidence, not silent success claims.
 jobs:
   core-macos:
     name: Core tests (macOS)
     runs-on: macos-15
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Record revision and runner
+        run: python3 scripts/ci-evidence.py provenance evidence
       - name: Toolchain
-        run: swift --version && xcodebuild -version
+        run: |
+          python3 scripts/ci-evidence.py run evidence swift-version swift --version
+          python3 scripts/ci-evidence.py run evidence xcode-version xcodebuild -version
       - name: Build every package target
-        run: swift build
+        run: python3 scripts/ci-evidence.py run evidence build swift build
       - name: Test
-        run: swift test --parallel
+        run: python3 scripts/ci-evidence.py run evidence core swift test -v --parallel --xunit-output evidence/core.xml
+      - name: Require executed core cases and explain skips
+        run: python3 scripts/ci-evidence.py tests evidence/core.xml core evidence/core.log > evidence/test-summary.json
+      - name: Seal evidence
+        if: always()
+        run: python3 scripts/ci-evidence.py manifest evidence core.log core.xml test-summary.json
+      - name: Keep evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: core-macos-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
 
   core-linux:
     name: Core tests (Linux)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Record revision and runner
+        run: python3 scripts/ci-evidence.py provenance evidence
       - name: Toolchain
-        run: swift --version
+        run: python3 scripts/ci-evidence.py run evidence swift-version swift --version
       - name: Test
-        run: swift test --parallel
+        run: python3 scripts/ci-evidence.py run evidence core swift test -v --parallel --xunit-output evidence/core.xml
+      - name: Require executed core cases and explain skips
+        run: python3 scripts/ci-evidence.py tests evidence/core.xml core evidence/core.log > evidence/test-summary.json
+      - name: Verify baseline failures and repaired behavior
+        run: python3 scripts/ci-evidence.py run evidence baseline bash scripts/verify-baseline-regressions.sh
+      - name: Seal evidence
+        if: always()
+        run: python3 scripts/ci-evidence.py manifest evidence core.log core.xml test-summary.json baseline.log
+      - name: Keep evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: core-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
 
   app:
     name: App and helper build (macOS)
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Record revision and runner
+        run: python3 scripts/ci-evidence.py provenance evidence
       - name: Install XcodeGen
-        run: brew install xcodegen
-      - name: Generate project
-        run: xcodegen generate
-      - name: Build
         run: |
-          xcodebuild -quiet -project OpenScout.xcodeproj -scheme OpenScout -configuration Debug \
-            -destination 'platform=macOS,arch=arm64' CODE_SIGNING_ALLOWED=NO build
+          python3 scripts/ci-evidence.py run evidence xcodegen-install brew install xcodegen
+          python3 scripts/ci-evidence.py run evidence xcodegen-version xcodegen version
+          python3 scripts/ci-evidence.py run evidence xcode-version xcodebuild -version
+      - name: Generate project
+        run: python3 scripts/ci-evidence.py run evidence project xcodegen generate
+      - name: Build unsigned Debug app
+        run: |
+          python3 scripts/ci-evidence.py run evidence build xcodebuild -quiet \
+            -project OpenScout.xcodeproj -scheme OpenScout -configuration Debug \
+            -derivedDataPath build -destination 'platform=macOS,arch=arm64' CODE_SIGNING_ALLOWED=NO build
+      - name: Compile unsigned Release configuration
+        run: |
+          python3 scripts/ci-evidence.py run evidence release-build xcodebuild -quiet \
+            -project OpenScout.xcodeproj -scheme OpenScout -configuration Release \
+            -derivedDataPath build -destination 'platform=macOS,arch=arm64' CODE_SIGNING_ALLOWED=NO build
       - name: Check bundle layout
         run: |
-          app="$(find ~/Library/Developer/Xcode/DerivedData -path '*Debug/OpenScout.app' -maxdepth 6 | head -n 1)"
-          test -n "$app"
+          app="$PWD/build/Build/Products/Debug/OpenScout.app"
           test -x "$app/Contents/MacOS/OpenScoutHelper"
           test -f "$app/Contents/Library/LaunchAgents/com.jaredjordan.openscout.helper.plist"
           test -f "$app/Contents/Resources/CHANGELOG.md"
-          plutil -lint "$app/Contents/Library/LaunchAgents/com.jaredjordan.openscout.helper.plist"
+          plutil -lint "$app/Contents/Library/LaunchAgents/com.jaredjordan.openscout.helper.plist" > evidence/bundle-layout.log
+      - name: Seal evidence
+        if: always()
+        run: python3 scripts/ci-evidence.py manifest evidence build.log release-build.log bundle-layout.log
+      - name: Keep evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: app-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
 
   real-tools:
     name: Real ClamAV and codesign (macOS)
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Record revision and runner
+        run: python3 scripts/ci-evidence.py provenance evidence
       - name: Install ClamAV
-        run: brew install clamav && clamscan --version
+        run: |
+          python3 scripts/ci-evidence.py run evidence clamav-install brew install clamav
+          python3 scripts/ci-evidence.py run evidence clamav-version clamscan --version
+          python3 scripts/ci-evidence.py run evidence swift-version swift --version
       - name: Build harmless test files
-        run: python3 -I scripts/make-clamav-fixtures.py "$RUNNER_TEMP/clamav-fixtures"
-      - name: Record what clamscan prints for each test file
-        run: bash scripts/clamav-probe.sh "$RUNNER_TEMP/clamav-fixtures" | tee "$RUNNER_TEMP/clamav-probe.txt"
-      - name: Record what codesign says about third-party apps
-        run: bash scripts/signature-probe.sh | tee "$RUNNER_TEMP/signature-probe.txt"
+        run: python3 scripts/ci-evidence.py run evidence fixtures python3 -I scripts/make-clamav-fixtures.py "$RUNNER_TEMP/clamav-fixtures"
+      - name: Record real tool output
+        run: |
+          python3 scripts/ci-evidence.py run evidence clamav-probe bash scripts/clamav-probe.sh "$RUNNER_TEMP/clamav-fixtures"
+          python3 scripts/ci-evidence.py run evidence signature-probe bash scripts/signature-probe.sh
       - name: Engine tests against real ClamAV and codesign
         env:
           OPENSCOUT_CLAMAV_FIXTURES: ${{ runner.temp }}/clamav-fixtures
-        run: OPENSCOUT_CLAMSCAN="$(command -v clamscan)" swift test --filter RealToolTests
+        run: |
+          OPENSCOUT_CLAMSCAN="$(command -v clamscan)" python3 scripts/ci-evidence.py run evidence real-tools \
+            swift test -v --parallel --num-workers 1 --filter RealToolTests --xunit-output evidence/real-tools.xml
+      - name: Require every real-tool case, with no skips
+        run: python3 scripts/ci-evidence.py tests evidence/real-tools.xml real evidence/real-tools.log > evidence/real-tools-summary.json
       - name: Thread-safety tests with the thread sanitizer
         if: success() || failure()
-        run: swift test --sanitize=thread --filter ConcurrencyTests
-      - name: Keep the clamscan record
+        run: |
+          python3 scripts/ci-evidence.py run evidence concurrency \
+            swift test -v --parallel --num-workers 1 --sanitize=thread --filter ConcurrencyTests --xunit-output evidence/concurrency.xml
+          python3 scripts/ci-evidence.py tests evidence/concurrency.xml concurrency evidence/concurrency.log > evidence/concurrency-summary.json
+      - name: Seal evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        run: |
+          python3 scripts/ci-evidence.py manifest evidence real-tools.log real-tools.xml \
+            real-tools-summary.json concurrency.xml concurrency-summary.json clamav-probe.log signature-probe.log
+      - name: Keep evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: clamav-probe
-          path: |
-            ${{ runner.temp }}/clamav-probe.txt
-            ${{ runner.temp }}/signature-probe.txt
+          name: real-tools-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
+
+  scripts:
+    name: Evidence and smoke oracles
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: python3 scripts/ci-evidence.py provenance evidence
+      - name: Test fail-closed gates and smoke assertions
+        run: |
+          python3 scripts/ci-evidence.py run evidence scripts python3 -m unittest discover -s tests/ScriptTests -v
+          python3 scripts/ci-evidence.py run evidence baseline-parser python3 -m unittest discover -s tests/python -v
+      - name: Check shell syntax
+        run: bash -n scripts/smoke-test.sh scripts/verify-baseline-regressions.sh
+      - name: Seal evidence
+        if: always()
+        run: python3 scripts/ci-evidence.py manifest evidence scripts.log scripts.status.json baseline-parser.log baseline-parser.status.json
+      - name: Keep evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scripts-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
 
   changelog:
     name: Every code change is in the public log
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
-      - name: Require a CHANGELOG.md entry when code changes
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+      - name: Require a CHANGELOG.md entry when code or verification changes
         run: |
-          changed="$(git diff --name-only "$BASE"...HEAD)"
-          if echo "$changed" | grep -qE '^(Sources|App)/'; then
-            echo "$changed" | grep -qx 'CHANGELOG.md' || { echo "Code changed without a CHANGELOG.md entry."; exit 1; }
+          base="$BASE_SHA"
+          if [[ -z "$base" || "$base" =~ ^0+$ ]]; then base="$(git rev-parse HEAD^)"; fi
+          changed="$(git diff --name-only "$base"...HEAD)"
+          if echo "$changed" | grep -qE '^(Sources|App|scripts|tests|\.github)/|^(Package\.swift|project\.yml)$'; then
+            echo "$changed" | grep -qx 'CHANGELOG.md' || { echo "Code or verification changed without a CHANGELOG.md entry."; exit 1; }
           fi
           echo "ok"
+
+  required:
+    name: Required verification
+    if: always()
+    needs: [core-macos, core-linux, app, real-tools, scripts, changelog]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: python3 scripts/ci-evidence.py provenance evidence
+      - name: Require every job to have succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 scripts/ci-evidence.py run evidence required python3 scripts/ci-evidence.py gate
+      - name: Seal evidence
+        if: always()
+        run: python3 scripts/ci-evidence.py manifest evidence required.log required.status.json
+      - name: Keep evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: required-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90

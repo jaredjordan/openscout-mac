@@ -1,6 +1,6 @@
 # Verification and validation plan
 
-Version 0.1.0-alpha.5. This maps each v1 requirement in the product spec and each decision record to the test that checks it, the evidence that test leaves, and what still isn't checked.
+Version 0.1.0-alpha.9 remediation candidate. Current execution evidence and unresolved gates are in [remediation/README.md](remediation/README.md). Historical “Covered” rows below describe test intent, not a blanket passing result for this revision. This maps each v1 requirement in the product spec and each decision record to the test that checks it, the evidence that test leaves, and what still isn't checked.
 
 **Verification** asks whether the code does what the spec says. It runs on every push in CI.
 **Validation** asks whether the app works for a person on a real Mac. It's the manual run in [SMOKE_TEST.md](SMOKE_TEST.md).

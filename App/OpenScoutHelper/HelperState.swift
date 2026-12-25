@@ -20,6 +20,31 @@ struct PersistedState: Codable {
     var downloadProblems: [String] = []
     /// Result of the last `clamscan --version` self-test.
     var engineSelfTestPassed: Bool = false
+    var lastScanCoverage: ScanCoverage?
+
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case findings, startupBaseline, lastQuickScan, lastFullScan, lastClamAVCheck, lastDefinitionsUpdate
+        case settings, activity, lastScanProblems, downloadProblems, engineSelfTestPassed, lastScanCoverage
+    }
+
+    /// Additive schema upgrades preserve existing findings rather than resetting the whole file.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        findings = try values.decodeIfPresent([Finding].self, forKey: .findings) ?? []
+        startupBaseline = try values.decodeIfPresent([StartupItem].self, forKey: .startupBaseline) ?? []
+        lastQuickScan = try values.decodeIfPresent(Date.self, forKey: .lastQuickScan)
+        lastFullScan = try values.decodeIfPresent(Date.self, forKey: .lastFullScan)
+        lastClamAVCheck = try values.decodeIfPresent(Date.self, forKey: .lastClamAVCheck)
+        lastDefinitionsUpdate = try values.decodeIfPresent(Date.self, forKey: .lastDefinitionsUpdate)
+        settings = try values.decodeIfPresent(ScanSettings.self, forKey: .settings) ?? ScanSettings()
+        activity = try values.decodeIfPresent([ActivityEntry].self, forKey: .activity) ?? []
+        lastScanProblems = try values.decodeIfPresent([String].self, forKey: .lastScanProblems) ?? []
+        downloadProblems = try values.decodeIfPresent([String].self, forKey: .downloadProblems) ?? []
+        engineSelfTestPassed = try values.decodeIfPresent(Bool.self, forKey: .engineSelfTestPassed) ?? false
+        lastScanCoverage = try values.decodeIfPresent(ScanCoverage.self, forKey: .lastScanCoverage)
+    }
 }
 
 /// Where OpenScout keeps its data. Owner-only.
@@ -55,15 +80,23 @@ enum Paths {
 final class StateStore: @unchecked Sendable {
     private let queue = DispatchQueue(label: "openscout.state")
     private var state: PersistedState
+    private var writeProblem: String?
+    private var loadProblem: String?
 
     init() {
-        if let data = try? Data(contentsOf: Paths.state),
-           let decoded = try? Self.decoder.decode(PersistedState.self, from: data) {
-            state = decoded
-        } else {
+        do {
+            let data = try Data(contentsOf: Paths.state)
+            state = try Self.decoder.decode(PersistedState.self, from: data)
+        } catch {
             state = PersistedState()
+            let problem = error as NSError
+            if !(problem.domain == NSCocoaErrorDomain && problem.code == NSFileReadNoSuchFileError) {
+                loadProblem = "Saved state could not be read. It has not been overwritten; restore a valid backup before continuing."
+            }
         }
     }
+
+    var persistenceProblem: String? { queue.sync { loadProblem ?? writeProblem } }
 
     func read<T>(_ body: (PersistedState) -> T) -> T { queue.sync { body(state) } }
 
@@ -71,8 +104,14 @@ final class StateStore: @unchecked Sendable {
         queue.sync {
             body(&state)
             state.activity = Array(state.activity.suffix(200))
-            if let data = try? Self.encoder.encode(state) {
-                try? data.write(to: Paths.state, options: .atomic)
+            // Preserve malformed/unreadable original bytes for explicit recovery.
+            guard loadProblem == nil else { return }
+            do {
+                let data = try Self.encoder.encode(state)
+                try data.write(to: Paths.state, options: .atomic)
+                writeProblem = nil
+            } catch {
+                writeProblem = "OpenScout could not save its state. Recent changes may be lost after a restart."
             }
         }
     }
@@ -81,15 +120,15 @@ final class StateStore: @unchecked Sendable {
         update { $0.activity.append(ActivityEntry(text: text)) }
     }
 
-    static let encoder: JSONEncoder = {
+    static var encoder: JSONEncoder {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
         return e
-    }()
+    }
 
-    static let decoder: JSONDecoder = {
+    static var decoder: JSONDecoder {
         let d = JSONDecoder()
         d.dateDecodingStrategy = .iso8601
         return d
-    }()
+    }
 }

@@ -65,21 +65,23 @@ public final class AllowStore: @unchecked Sendable {
     /// and get confirmation before calling this.
     public func allow(_ entry: AllowEntry) throws {
         lock.lock(); defer { lock.unlock() }
-        entries.removeAll { $0.path == entry.path }
-        entries.append(entry)
-        try persist()
+        var candidate = entries.filter { $0.path != entry.path }
+        candidate.append(entry)
+        try persist(candidate)
+        entries = candidate
     }
 
     public func revoke(path: String) throws {
         lock.lock(); defer { lock.unlock() }
-        entries.removeAll { $0.path == path }
-        try persist()
+        let candidate = entries.filter { $0.path != path }
+        try persist(candidate)
+        entries = candidate
     }
 
-    private func persist() throws {
+    private func persist(_ candidate: [AllowEntry]) throws {
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
-        let data = try JSONEncoder.openScout.encode(entries)
+        let data = try JSONEncoder.openScout.encode(candidate)
         try data.write(to: fileURL, options: .atomic)
     }
 }

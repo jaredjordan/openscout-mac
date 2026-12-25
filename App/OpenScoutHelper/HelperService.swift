@@ -17,10 +17,22 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
     private var downloadsWatcher: FileWatcher?
     private var timer: DispatchSourceTimer?
     private let work = DispatchQueue(label: "openscout.work", qos: .utility)
-    /// Startup-item and Downloads checks get their own queue so a definitions download or a long
-    /// scan on `work` never delays noticing a new login item. Everything they touch is either
-    /// serialized (StateStore) or locked (AllowStore).
-    private let watch = DispatchQueue(label: "openscout.watch", qos: .userInitiated)
+    /// Separate bounded workers: a slow download must not queue ahead of a startup check.
+    private lazy var startupWork = CoalescingPathWork(label: "openscout.startups") { [weak self] _, _ in
+        self?.checkStartupItems()
+    }
+    private lazy var downloadWork = CoalescingPathWork(label: "openscout.downloads", onOverflow: { [weak self] in
+        self?.watcherProblems.update { $0["downloads-gap"] = "Downloads arrived faster than they could be checked; a full recheck is pending." }
+    }) { [weak self] paths, rescan in
+        self?.scanNewDownloads(paths, rescanRequired: rescan)
+    }
+    private let watcherProblems = SharedValue<[String: String]>([:])
+    private struct DefinitionView {
+        var version: String?
+        var held: HeldDefinitionsSummary?
+    }
+    /// Status never waits for the definition store's long-running validation lock.
+    private let definitionView = SharedValue(DefinitionView())
     private let control = NSLock()
     private var scanProgress: Double?
     private var scanPaused = false
@@ -45,18 +57,35 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         UNUserNotificationCenter.current().delegate = self
         definitions.recoverIfNeeded(source: "clamav")
         definitions.recoverIfNeeded(source: "yara")
+        refreshDefinitionView()
         let startupDirs = StartupLocations.standard(home: Paths.home)
-        store.update { state in
-            if state.startupBaseline.isEmpty {
-                state.startupBaseline = StartupItemScanner.scan(directories: startupDirs).items
-            }
+        let initialStartup = StartupItemScanner.scan(directories: startupDirs,
+                                                       optionalDirectories: Set(startupDirs.map(\.path)))
+        if !initialStartup.directoriesComplete {
+            watcherProblems.update { $0["startup-gap"] = initialStartup.directoryProblems.map { "\($0.reason): \($0.path)" }.joined(separator: "; ") }
         }
-        startupWatcher = FileWatcher(paths: startupDirs.map(\.path)) { [weak self] _ in
-            self?.watch.async { self?.checkStartupItems() }
+        store.update { state in
+            if state.startupBaseline.isEmpty { state.startupBaseline = initialStartup.items }
+        }
+        // Initialize lazy workers before callbacks may arrive on different threads.
+        _ = startupWork
+        _ = downloadWork
+        startupWatcher = FileWatcher(paths: startupDirs.map(\.path), onFailure: { [weak self] message in
+            self?.watcherProblems.update { $0["startup-monitor"] = message }
+        }) { [weak self] _, requiresRescan in
+            if requiresRescan {
+                self?.watcherProblems.update { $0["startup-gap"] = "Startup monitoring lost events; rechecking items." }
+            }
+            self?.startupWork.enqueue(rescanRequired: true)
         }
         startupWatcher?.start()
-        downloadsWatcher = FileWatcher(paths: [Paths.downloads.path]) { [weak self] changed in
-            self?.watch.async { self?.scanNewDownloads(changed) }
+        downloadsWatcher = FileWatcher(paths: [Paths.downloads.path], onFailure: { [weak self] message in
+            self?.watcherProblems.update { $0["downloads-monitor"] = message }
+        }) { [weak self] changed, requiresRescan in
+            if requiresRescan {
+                self?.watcherProblems.update { $0["downloads-gap"] = "Downloads monitoring lost events; rechecking files." }
+            }
+            self?.downloadWork.enqueue(changed, rescanRequired: requiresRescan)
         }
         downloadsWatcher?.start()
 
@@ -91,7 +120,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         selfTestEngine()
         // A program can be replaced behind an allowed startup item without any change to the
         // folders the watcher sees, so those items are checked again on every tick.
-        watch.async { [weak self] in self?.checkStartupItems() }
+        startupWork.enqueue(rescanRequired: true)
     }
 
     /// Checks that clamscan runs and identifies itself. A stub that exits 0 without the
@@ -110,14 +139,24 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
     // MARK: Startup items
 
     private func checkStartupItems() {
-        let scan = StartupItemScanner.scan(directories: StartupLocations.standard(home: Paths.home))
+        let directories = StartupLocations.standard(home: Paths.home)
+        let scan = StartupItemScanner.scan(directories: directories, optionalDirectories: Set(directories.map(\.path)))
         let baseline = store.read(\.startupBaseline)
         let result = StartupCheck.evaluate(scan: scan, baseline: baseline, allowStore: allowStore,
                                            signature: { [signatures] in signatures.check(path: $0) },
                                            programIdentity: StartupApproval.programIdentity)
         result.findings.forEach(record)
         result.logLines.forEach { store.log($0) }
-        store.update { $0.startupBaseline = scan.items }
+        let failedRoots = scan.directoryProblems.map(\.path)
+        let retained = baseline.filter { item in
+            scan.unreadable.contains(item.plistPath) || ScanTargets.isExcluded(item.plistPath, by: failedRoots)
+        }
+        store.update { $0.startupBaseline = scan.items + retained }
+        if scan.directoriesComplete {
+            watcherProblems.update { $0.removeValue(forKey: "startup-gap") }
+        } else {
+            watcherProblems.update { $0["startup-gap"] = scan.directoryProblems.map { "\($0.reason): \($0.path)" }.joined(separator: "; ") }
+        }
     }
 
     // MARK: Scanning
@@ -142,28 +181,39 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         return ScanService(engines: engines, allowStore: allowStore, definitionsVersion: version)
     }
 
-    private func scanNewDownloads(_ paths: [String]) {
-        let files = paths.filter { path in
-            var isDir: ObjCBool = false
-            return FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && !isDir.boolValue
-                && !ScanTargets.isPartialDownload(path)
-        }
-        guard !files.isEmpty else { return }
-        let report = scanService().scan(paths: files)
-        report.findings.forEach(record)
-        store.update { $0.downloadProblems = report.engineErrors }
-        if !report.engineErrors.isEmpty { control.lock(); lastDownloadFailure = Date(); control.unlock() }
-        report.engineErrors.forEach { store.log("Scan problem: \($0)") }
-        if report.isClean {
-            for file in files where !report.skipped.contains(file) {
-                store.log("\(URL(fileURLWithPath: file).lastPathComponent) in Downloads, clean")
+    private func scanNewDownloads(_ paths: [String], rescanRequired: Bool = false) {
+        var gaps: [CoverageGap] = []
+        let files: [String]
+        if rescanRequired {
+            watcherProblems.update { $0["downloads-gap"] = "Downloads are being rechecked after missed events." }
+            let enumeration = ScanFileEnumerator.enumerate(roots: [Paths.downloads])
+            files = enumeration.files.filter { !ScanTargets.isPartialDownload($0) }
+            gaps = enumeration.gaps
+        } else {
+            files = paths.filter { path in
+                var isDir: ObjCBool = false
+                return FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && !isDir.boolValue
+                    && !ScanTargets.isPartialDownload(path)
             }
         }
-        // A file OpenScout couldn't read or fully scan in Downloads is itself worth a look:
-        // malware can hide by making its payload unreadable until it runs.
-        for file in report.skipped {
-            record(FindingBuilder.finding(forUnscannable: file))
+        guard !files.isEmpty || rescanRequired else { return }
+        let report = scanService().scan(paths: files)
+        report.findings.forEach(record)
+        var problems = report.engineErrors + gaps.map { "\($0.reason): \($0.path)" }
+        if !report.skipped.isEmpty { problems.append("\(report.skipped.count) Downloads files could not be scanned fully.") }
+        if !problems.isEmpty { control.lock(); lastDownloadFailure = Date(); control.unlock() }
+        let complete = report.hasCompleteCoverage && gaps.isEmpty
+        store.update { state in
+            // One later clean file cannot establish recovery of earlier missed coverage.
+            if rescanRequired && complete { state.downloadProblems = [] }
+            else { state.downloadProblems = Array(Set(state.downloadProblems + problems)).sorted() }
         }
+        if rescanRequired && complete { watcherProblems.update { $0.removeValue(forKey: "downloads-gap") } }
+        problems.forEach { store.log("Scan problem: \($0)") }
+        if report.isClean && gaps.isEmpty {
+            for file in files { store.log("\(URL(fileURLWithPath: file).lastPathComponent) in Downloads, no detections") }
+        }
+        for file in report.skipped { record(FindingBuilder.finding(forUnscannable: file)) }
     }
 
     private func runScan(_ kind: ScanKind, userStarted: Bool) {
@@ -180,7 +230,8 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
             ? ScanTargets.quickScanRoots(home: Paths.home)
             : [Paths.home, URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/Library"),
                URL(fileURLWithPath: "/Users/Shared")]
-        let files = enumerateFiles(roots: roots)
+        let enumeration = enumerateFiles(roots: roots)
+        let files = enumeration.files
         let service = scanService(shouldInterrupt: { [weak self] in
             guard let self else { return true }
             return self.isCancelled() || self.isUserPaused()
@@ -188,7 +239,10 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
                     && ScanPlanner.shouldPauseFullScan(conditions: SystemConditions.current()))
         })
         var findings = 0
-        var problems: [String] = []
+        var gaps = enumeration.gaps
+        var problems = gaps.map { "\($0.reason): \($0.path)" }
+        if service.engines.isEmpty { problems.append(ScanService.noEnginesError) }
+        var completedFiles = 0
         var skipped = 0
         var index = 0
         while index < files.count {
@@ -213,16 +267,25 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
             findings += report.findings.count
             problems += report.engineErrors
             skipped += report.skipped.count
+            gaps += report.skipped.map { CoverageGap(path: $0, reason: "File could not be scanned fully") }
+            gaps += report.engineErrors.map { CoverageGap(path: "<scan engine>", reason: $0) }
+            completedFiles += report.scannedFiles
             index += slice.count
             setProgress(Double(index) / Double(max(files.count, 1)))
         }
-        let cancelled = isCancelled()
+        let cancelled = isCancelled() || enumeration.interrupted
         control.lock(); scanProgress = nil; scanPaused = false; userPaused = false
         let lastFailure = lastDownloadFailure
         control.unlock()
         let name = kind == .quick ? "Quick scan" : "Full scan"
+        if skipped > 0 { problems.append("\(skipped) files could not be scanned fully; details are retained in scan coverage.") }
         let uniqueProblems = Array(Set(problems)).sorted()
+        if service.engines.isEmpty { gaps.append(CoverageGap(path: "<scan engine>", reason: ScanService.noEnginesError)) }
+        let coverage = ScanCoverage(startedAt: scanStarted, finishedAt: Date(), attemptedFiles: index,
+                                    scannedFiles: completedFiles, gaps: gaps, excluded: enumeration.excluded,
+                                    interrupted: cancelled)
         store.update { state in
+            state.lastScanCoverage = coverage
             // A stopped scan proves nothing, so it never clears an earlier failure.
             if !cancelled { state.lastScanProblems = uniqueProblems }
             if ScanCompletion.clearsDownloadProblems(cancelled: cancelled, scanProblems: uniqueProblems,
@@ -230,33 +293,24 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
                 state.downloadProblems = []
             }
             // A scan only counts as done when every engine ran. Otherwise it runs again.
-            if !cancelled && uniqueProblems.isEmpty {
+            if coverage.complete && uniqueProblems.isEmpty {
                 if kind == .quick { state.lastQuickScan = Date() } else { state.lastFullScan = Date() }
             }
             let outcome: String
             if cancelled { outcome = "stopped" }
-            else if !uniqueProblems.isEmpty { outcome = "incomplete, \(uniqueProblems.count) engine problems" }
+            else if !uniqueProblems.isEmpty { outcome = "incomplete, \(uniqueProblems.count) coverage problems" }
             else { outcome = findings == 0 ? "nothing found" : "\(findings) found" }
-            let note = skipped > 0 ? ", \(skipped) files too large to scan fully" : ""
+            let note = skipped > 0 ? ", \(skipped) files not fully scanned" : ""
             state.activity.append(ActivityEntry(text: "\(name), \(outcome)\(note)"))
         }
     }
 
-    private func enumerateFiles(roots: [URL]) -> [String] {
-        var files: [String] = []
+    private func enumerateFiles(roots: [URL]) -> ScanEnumeration {
         let skip = [Paths.support.path, "/Library/Caches", Paths.home.appendingPathComponent("Library/Caches").path]
-        for root in roots {
-            guard let walker = FileManager.default.enumerator(
-                at: root, includingPropertiesForKeys: [.isRegularFileKey],
-                options: [], errorHandler: { _, _ in true }) else { continue }
-            for case let url as URL in walker {
-                if ScanTargets.isExcluded(url.path, by: skip) { walker.skipDescendants(); continue }
-                if (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
-                    files.append(url.path)
-                }
-            }
-        }
-        return files
+        // User Applications and Downloads may not yet exist on a new account.
+        let optional = Set([Paths.home.appendingPathComponent("Applications").path, Paths.downloads.path])
+        return ScanFileEnumerator.enumerate(roots: roots, excluded: skip, optionalRoots: optional,
+                                             shouldStop: { [weak self] in self?.isCancelled() ?? true })
     }
 
     private func record(_ finding: Finding) {
@@ -282,6 +336,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
     /// Runs ClamAV's own updater into a staging folder, then installs through the five-step store.
     @discardableResult
     private func refreshClamAV() -> String? {
+        defer { refreshDefinitionView() }
         store.update { $0.lastClamAVCheck = Date() }
         guard let freshclam = Paths.tool("freshclam"), let clamscan = Paths.tool("clamscan") else {
             return "ClamAV isn't installed. Install it with: brew install clamav"
@@ -376,35 +431,40 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
 
     // MARK: XPC
 
+    private func refreshDefinitionView() {
+        let held = definitions.heldInstall(source: "clamav")
+            .map { HeldDefinitionsSummary(version: $0.manifest.version, flagged: $0.flagged, heldAt: $0.heldAt) }
+        definitionView.set(DefinitionView(version: definitions.currentManifest(source: "clamav")?.version, held: held))
+    }
+
     private func currentStatus() -> HelperStatus {
         control.lock()
         let progress = scanProgress
         let paused = scanPaused
-        let posture = lastPosture.get()
         control.unlock()
+        let posture = lastPosture.get()
         let fda = FullDiskAccessProbe.hasAccess(home: Paths.home)
+        let view = definitionView.get()
+        let state = store.read { $0 }
         let haveDefinitions = FileManager.default.fileExists(atPath: definitions.currentDirectory(source: "clamav").path)
-        return store.read { state in
-            let haveEngine = haveDefinitions && state.engineSelfTestPassed
-            let problems = haveEngine ? state.lastScanProblems + state.downloadProblems : [ScanService.noEnginesError]
-            let inputs = ProtectionInputs(fullDiskAccess: fda, helperRunning: true, openFindings: state.findings.count,
-                                          scanProgress: progress, lastDefinitionsUpdate: state.lastDefinitionsUpdate,
-                                          enginesHealthy: problems.isEmpty, scanPaused: paused)
-            let mark = ProtectionState.mark(for: inputs, now: Date())
-            let held = definitions.heldInstall(source: "clamav")
-                .map { HeldDefinitionsSummary(version: $0.manifest.version, flagged: $0.flagged, heldAt: $0.heldAt) }
-            return HelperStatus(mark: mark,
-                                accessibilityLabel: ProtectionState.accessibilityLabel(for: mark, inputs: inputs),
-                                fullDiskAccess: fda, lastQuickScan: state.lastQuickScan, lastFullScan: state.lastFullScan,
-                                lastDefinitionsUpdate: state.lastDefinitionsUpdate,
-                                definitionsVersion: definitions.currentManifest(source: "clamav")?.version,
-                                scanProgress: progress, scanPaused: paused, findings: state.findings,
-                                startupItems: state.startupBaseline, posture: posture,
-                                recentActivity: Array(state.activity.suffix(20).reversed()),
-                                settings: state.settings,
-                                problems: problems,
-                                heldDefinitions: held)
-        }
+        let haveEngine = haveDefinitions && view.version != nil && state.engineSelfTestPassed
+        var problems = state.lastScanProblems + state.downloadProblems + Array(watcherProblems.get().values)
+        if !haveEngine { problems.append(ScanService.noEnginesError) }
+        if fda == nil { problems.append("Full Disk Access could not be verified.") }
+        if let problem = store.persistenceProblem { problems.append(problem) }
+        let inputs = ProtectionInputs(fullDiskAccess: fda, helperRunning: true, openFindings: state.findings.count,
+                                      scanProgress: progress, lastDefinitionsUpdate: state.lastDefinitionsUpdate,
+                                      enginesHealthy: problems.isEmpty, scanPaused: paused)
+        let mark = ProtectionState.mark(for: inputs, now: Date())
+        return HelperStatus(mark: mark,
+                            accessibilityLabel: ProtectionState.accessibilityLabel(for: mark, inputs: inputs),
+                            fullDiskAccess: fda, lastQuickScan: state.lastQuickScan, lastFullScan: state.lastFullScan,
+                            lastDefinitionsUpdate: state.lastDefinitionsUpdate,
+                            definitionsVersion: view.version,
+                            scanProgress: progress, scanPaused: paused, findings: state.findings,
+                            startupItems: state.startupBaseline, posture: posture,
+                            recentActivity: Array(state.activity.suffix(20).reversed()),
+                            settings: state.settings, problems: Array(Set(problems)).sorted(), heldDefinitions: view.held)
     }
 
     func status(reply: @escaping (Data?, String?) -> Void) {
@@ -537,6 +597,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         guard confirmed else { return reply("Installing held definitions needs confirmation") }
         work.async { [weak self] in
             guard let self else { return reply("The helper is shutting down") }
+            defer { self.refreshDefinitionView() }
             do {
                 let held = try self.definitions.releaseHeld(source: "clamav", version: version)
                 self.store.update {

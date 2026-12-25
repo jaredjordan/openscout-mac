@@ -33,6 +33,9 @@ public final class SharedValue<Value>: @unchecked Sendable {
 
     public func get() -> Value { lock.lock(); defer { lock.unlock() }; return value }
     public func set(_ newValue: Value) { lock.lock(); value = newValue; lock.unlock() }
+    public func update(_ body: (inout Value) -> Void) {
+        lock.lock(); defer { lock.unlock() }; body(&value)
+    }
 }
 
 /// Runs one scan at a time on its own queue, so a long or paused scan never holds up the

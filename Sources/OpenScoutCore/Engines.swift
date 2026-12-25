@@ -119,7 +119,7 @@ public struct ClamAVEngine: ScanEngine {
         let candidates = files.filter { !oversizedSet.contains($0) }
         // An archive holding an entry over the limit is scanned, but only partly, so it's also
         // listed as not fully scanned unless something was found in it.
-        let partial = candidates.filter { ArchiveInspector.hasEntry(atPath: $0, largerThan: sizeLimitBytes) }
+        let partial = candidates.filter { ArchiveInspector.inspect(atPath: $0, largerThan: sizeLimitBytes).isIncomplete }
         // A path with a newline can forge output lines for its neighbors, so each one is
         // scanned alone and any detection is attributed to it directly.
         let alone = candidates.filter { Self.canForgeOutputLines($0) || $0.utf8.count > Self.maxListedPathBytes }

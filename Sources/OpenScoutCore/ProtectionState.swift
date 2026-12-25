@@ -53,7 +53,7 @@ public struct ProtectionInputs: Equatable, Sendable {
 public enum ProtectionState {
     /// Priority: a scanner that can't see everything must never say All clear.
     public static func mark(for inputs: ProtectionInputs, now: Date) -> MarkState {
-        if inputs.fullDiskAccess == false || !inputs.helperRunning || !inputs.enginesHealthy { return .unprotected }
+        if inputs.fullDiskAccess != true || !inputs.helperRunning || !inputs.enginesHealthy { return .unprotected }
         if inputs.openFindings > 0 { return .review }
         if inputs.scanProgress != nil { return .scanning }
         if UpdatePolicy.isStale(lastUpdate: inputs.lastDefinitionsUpdate, now: now) { return .stale }

@@ -90,14 +90,39 @@ public struct StartupScanResult: Equatable, Sendable {
     public var items: [StartupItem]
     /// Plists that couldn't be parsed. Reported, never silently skipped.
     public var unreadable: [String]
+    /// Failed directory reads are distinct from malformed individual plists.
+    public var directoryProblems: [CoverageGap] = []
+    public var absentOptionalDirectories: [String] = []
+
+    public var directoriesComplete: Bool { directoryProblems.isEmpty }
 }
 
 public enum StartupItemScanner {
-    public static func scan(directories: [URL], fileManager: FileManager = .default) -> StartupScanResult {
+    public static func scan(directories: [URL], optionalDirectories: Set<String> = [],
+                            fileManager: FileManager = .default) -> StartupScanResult {
         var items: [StartupItem] = []
         var unreadable: [String] = []
+        var directoryProblems: [CoverageGap] = []
+        var absent: [String] = []
         for dir in directories {
-            guard let names = try? fileManager.contentsOfDirectory(atPath: dir.path) else { continue }
+            let names: [String]
+            do {
+                let attributes = try fileManager.attributesOfItem(atPath: dir.path)
+                guard attributes[.type] as? FileAttributeType == .typeDirectory else {
+                    directoryProblems.append(CoverageGap(path: dir.path, reason: "Startup root is not a directory"))
+                    continue
+                }
+                names = try fileManager.contentsOfDirectory(atPath: dir.path)
+            } catch {
+                let problem = error as NSError
+                if optionalDirectories.contains(dir.path), problem.domain == NSCocoaErrorDomain,
+                   problem.code == NSFileNoSuchFileError || problem.code == NSFileReadNoSuchFileError {
+                    absent.append(dir.path)
+                } else {
+                    directoryProblems.append(CoverageGap(path: dir.path, reason: "Startup folder could not be read"))
+                }
+                continue
+            }
             for name in names.sorted() where name.hasSuffix(".plist") {
                 let url = dir.appendingPathComponent(name)
                 do {
@@ -111,7 +136,8 @@ public enum StartupItemScanner {
                 }
             }
         }
-        return StartupScanResult(items: items, unreadable: unreadable)
+        return StartupScanResult(items: items, unreadable: unreadable, directoryProblems: directoryProblems,
+                                 absentOptionalDirectories: absent)
     }
 }
 

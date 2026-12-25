@@ -7,8 +7,10 @@ public struct ScanReport: Equatable, Sendable {
     public var engineErrors: [String]
     /// Files skipped by design, such as files over ClamAV's size limit. Shown, not hidden.
     public var skipped: [String] = []
+    /// The scan was stopped or paused partway. These files haven't all been scanned.
+    public var interrupted = false
 
-    public var isClean: Bool { findings.isEmpty && engineErrors.isEmpty }
+    public var isClean: Bool { findings.isEmpty && engineErrors.isEmpty && !interrupted }
 }
 
 /// Runs every engine over a set of files and turns matches into findings.
@@ -34,10 +36,12 @@ public struct ScanService: Sendable {
         var errors: [String] = []
         var skipped: [String] = []
         var hashes: [String: String] = [:]
-        for engine in engines {
+        var interrupted = false
+        for engine in engines where !interrupted {
             let result = engine.scan(paths: paths)
             errors += result.errors.map { "\(engine.engine.rawValue): \($0)" }
             skipped += result.skipped
+            interrupted = result.interrupted
             for match in result.matches {
                 let sha = hashes[match.path] ?? (try? Hashing.sha256(fileAt: URL(fileURLWithPath: match.path)))
                 hashes[match.path] = sha
@@ -47,7 +51,30 @@ public struct ScanService: Sendable {
             }
         }
         return ScanReport(scannedFiles: paths.count, findings: findings, engineErrors: errors,
-                          skipped: Array(Set(skipped)).sorted())
+                          skipped: Array(Set(skipped)).sorted(), interrupted: interrupted)
+    }
+}
+
+/// Splits a long list of files into engine runs. Each run loads the engine's whole database, so
+/// small runs spend nearly all their time loading. Runs are still kept to a few minutes, because
+/// stopping or pausing a scan gives up the run in progress.
+public enum ScanBatches {
+    public static let maxFiles = 4_000
+    public static let maxBytes: Int64 = 400 * 1024 * 1024
+
+    /// The next run, starting at `start`. It always holds at least one file, whatever its size.
+    public static func next(in files: [String], from start: Int, maxFiles: Int = ScanBatches.maxFiles,
+                            maxBytes: Int64 = ScanBatches.maxBytes, size: ((String) -> Int64)? = nil) -> Range<Int> {
+        guard start < files.count else { return files.count..<files.count }
+        let size = size ?? { fileByteCount(atPath: $0) ?? 0 }
+        var end = start
+        var total: Int64 = 0
+        while end < files.count, end - start < maxFiles {
+            total += size(files[end])
+            if end > start && total > maxBytes { break }
+            end += 1
+        }
+        return start..<end
     }
 }
 

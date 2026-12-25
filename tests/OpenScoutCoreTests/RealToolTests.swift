@@ -47,6 +47,20 @@ final class RealToolTests: XCTestCase {
         XCTAssertTrue(result.errors.isEmpty, "\(result.errors)")
     }
 
+    func testRealClamAVReadsALongBatchFromAList() throws {
+        let dir = try makeTempDir()
+        let clean = try (0..<300).map { index -> String in
+            let url = dir.appendingPathComponent("clean \(index).txt")
+            try Data("clean \(index)\n".utf8).write(to: url)
+            return url.path
+        }
+        let gone = dir.appendingPathComponent("gone.txt").path
+        let result = engine().scan(paths: clean + [file("eicar.com"), gone])
+        XCTAssertEqual(result.matches.map(\.path), [file("eicar.com")])
+        XCTAssertEqual(result.skipped, [gone])
+        XCTAssertTrue(result.errors.isEmpty, "\(result.errors)")
+    }
+
     func testRealClamAVBrokenDefinitionsAlwaysFailTheirTest() throws {
         let broken = try makeTempDir()
         try Data("not a signature\n".utf8).write(to: broken.appendingPathComponent("broken.hdb"))

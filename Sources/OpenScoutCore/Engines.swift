@@ -29,6 +29,8 @@ public struct EngineScanResult: Equatable, Sendable {
     public var errors: [String]
     /// Files the engine skipped by design (for example over ClamAV's size limit).
     public var skipped: [String]
+    /// The scan was stopped or paused partway, so these files still need scanning.
+    public var interrupted = false
 
     public init(matches: [EngineMatch] = [], errors: [String] = [], skipped: [String] = []) {
         self.matches = matches
@@ -98,9 +100,12 @@ public struct ClamAVEngine: ScanEngine {
         // Raised size limits plus --alert-exceeds-max, so a file padded past the limit is
         // reported as not fully scanned instead of passing silently. "--" ends options so a
         // file named like a flag can't change behavior.
+        options(databaseDirectory: databaseDirectory) + (recursive ? ["--recursive"] : []) + ["--"] + paths
+    }
+
+    private static func options(databaseDirectory: String) -> [String] {
         ["--no-summary", "--infected", "--max-filesize=\(maxFileSizeMiB)M", "--max-scansize=1024M",
          "--alert-exceeds-max=yes", "--database=\(databaseDirectory)"]
-            + (recursive ? ["--recursive"] : []) + ["--"] + paths
     }
 
     public func scan(paths: [String], recursive: Bool) -> EngineScanResult {
@@ -117,19 +122,21 @@ public struct ClamAVEngine: ScanEngine {
         let partial = candidates.filter { ArchiveInspector.hasEntry(atPath: $0, largerThan: sizeLimitBytes) }
         // A path with a newline can forge output lines for its neighbors, so each one is
         // scanned alone and any detection is attributed to it directly.
-        let unsafe = candidates.filter(Self.canForgeOutputLines)
-        let unsafeSet = Set(unsafe)
-        let normal = candidates.filter { !unsafeSet.contains($0) }
+        let alone = candidates.filter { Self.canForgeOutputLines($0) || $0.utf8.count > Self.maxListedPathBytes }
+        let aloneSet = Set(alone)
+        let normal = candidates.filter { !aloneSet.contains($0) }
         var out = EngineScanResult()
-        for start in stride(from: 0, to: normal.count, by: Self.batchSize) {
+        for start in stride(from: 0, to: normal.count, by: Self.batchSize) where !out.interrupted {
             let batch = scanBatch(Array(normal[start..<min(start + Self.batchSize, normal.count)]), recursive: false)
             out.matches += batch.matches
             out.errors += batch.errors
             out.skipped += batch.skipped
+            out.interrupted = batch.interrupted
         }
         out.skipped += oversized
-        for path in unsafe {
+        for path in alone where !out.interrupted {
             let single = scanSingleUnsafe(path)
+            out.interrupted = single.interrupted
             out.matches += single.matches
             out.errors += single.errors
             out.skipped += single.skipped
@@ -140,8 +147,15 @@ public struct ClamAVEngine: ScanEngine {
         return out
     }
 
-    /// Paths per clamscan run, well under the system's limit on command-line length.
-    static let batchSize = 200
+    /// Most files per clamscan run. Each run loads the whole ClamAV database first, which takes
+    /// 25 seconds or more in the background, so runs hold many files.
+    static let batchSize = ScanBatches.maxFiles
+    /// Most paths passed as arguments, well under the system's limit on command-line length.
+    /// Longer batches go to clamscan as a file that lists them.
+    static let maxArgumentPaths = 200
+    /// clamscan reads its list into fixed-size lines, so a path near the system limit is passed
+    /// as an argument, on its own.
+    static let maxListedPathBytes = 1000
 
     /// Replaces each folder with the regular files under it. Symbolic links aren't followed.
     static func expandFolders(_ paths: [String]) -> [String] {
@@ -171,8 +185,26 @@ public struct ClamAVEngine: ScanEngine {
     }
 
     private func scanBatch(_ paths: [String], recursive: Bool) -> EngineScanResult {
-        let args = Self.arguments(databaseDirectory: databaseDirectory, recursive: recursive, paths: paths)
+        var args = Self.arguments(databaseDirectory: databaseDirectory, recursive: recursive, paths: paths)
+        var listDirectory: URL?
+        defer { if let listDirectory { try? FileManager.default.removeItem(at: listDirectory) } }
+        if paths.count > Self.maxArgumentPaths {
+            // Paths with line breaks never get here (see canForgeOutputLines), so one line is one file.
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("openscout-list-\(UUID().uuidString)", isDirectory: true)
+            let list = directory.appendingPathComponent("files.txt")
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                        attributes: [.posixPermissions: 0o700])
+                listDirectory = directory
+                try Data((paths.joined(separator: "\n") + "\n").utf8).write(to: list)
+            } catch {
+                return EngineScanResult(errors: ["couldn't write the list of files to scan"])
+            }
+            args = Self.options(databaseDirectory: databaseDirectory) + ["--file-list=\(list.path)"]
+        }
         let result = runner.run(clamscanPath, args, timeout: timeout)
+        if result.interrupted { return Self.partial(result, inputs: Set(paths)) }
         if result.timedOut { return EngineScanResult(errors: ["clamscan timed out"]) }
         if result.exitCode == 127 { return EngineScanResult(errors: ["clamscan isn't installed at \(clamscanPath)"]) }
         // clamscan exits 0 for clean, 1 for found, 2 for errors. Matches are parsed in every
@@ -214,9 +246,19 @@ public struct ClamAVEngine: ScanEngine {
         return out
     }
 
+    /// What a run that was ended early had already found. Its files are scanned again later.
+    private static func partial(_ result: CommandResult, inputs: Set<String>) -> EngineScanResult {
+        var out = EngineScanResult(matches: parse(result.stdout).filter {
+            inputs.contains($0.path) && !$0.ruleID.hasPrefix(limitsPrefix)
+        })
+        out.interrupted = true
+        return out
+    }
+
     private func scanSingleUnsafe(_ path: String) -> EngineScanResult {
         let args = Self.arguments(databaseDirectory: databaseDirectory, recursive: false, paths: [path])
         let result = runner.run(clamscanPath, args, timeout: timeout)
+        if result.interrupted { return Self.partial(result, inputs: []) }
         if result.timedOut { return EngineScanResult(errors: ["clamscan timed out"]) }
         switch result.exitCode {
         case 0:
@@ -233,7 +275,7 @@ public struct ClamAVEngine: ScanEngine {
                let signature = Self.lastSignature(result.stdout), signature.hasPrefix(Self.limitsPrefix) {
                 return EngineScanResult(skipped: [path])
             }
-            return EngineScanResult(errors: ["clamscan exited \(result.exitCode) on a file with a newline in its name"])
+            return EngineScanResult(errors: ["clamscan exited \(result.exitCode) on a file scanned on its own"])
         }
     }
 
@@ -336,6 +378,7 @@ public struct YaraEngine: ScanEngine {
             if recursive { args.append("-r") }
             args += ["--", rulesPath, path]
             let result = runner.run(yaraPath, args, timeout: timeout)
+            if result.interrupted { out.interrupted = true; break }
             if result.timedOut { out.errors.append("yara timed out on a file"); continue }
             if result.exitCode == 127 { out.errors.append("yara isn't installed at \(yaraPath)"); break }
             guard result.exitCode == 0 else {

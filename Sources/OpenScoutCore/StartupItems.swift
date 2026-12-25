@@ -37,6 +37,7 @@ public enum StartupItemError: Error, Equatable {
     case unreadable(String)
     case notADictionary(String)
     case missingLabel(String)
+    case empty(String)
 }
 
 public enum StartupItemParser {
@@ -55,6 +56,7 @@ public enum StartupItemParser {
             throw StartupItemError.unreadable(path)
         }
         guard let dict = object as? [String: Any] else { throw StartupItemError.notADictionary(path) }
+        guard !dict.isEmpty else { throw StartupItemError.empty(path) }
         guard let label = dict["Label"] as? String, !label.isEmpty else {
             throw StartupItemError.missingLabel(path)
         }
@@ -100,6 +102,10 @@ public enum StartupItemScanner {
                 let url = dir.appendingPathComponent(name)
                 do {
                     items.append(try StartupItemParser.parse(plistAt: url))
+                } catch StartupItemError.empty {
+                    // Google, Dropbox and Microsoft updaters leave empty files behind. An empty
+                    // file names no program, so there's nothing to check until its contents change.
+                    continue
                 } catch {
                     unreadable.append(url.path)
                 }

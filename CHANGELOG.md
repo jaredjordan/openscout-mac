@@ -4,6 +4,15 @@ Every change to OpenScout is listed here, including detections that were added o
 
 ## [Unreleased]
 
+## [0.1.0-alpha.7] - 2026-12-25
+
+### Fixed
+- The daily quick scan can now finish on a Mac with many apps. ClamAV loads its whole database each time it runs, and OpenScout ran it once for every 200 files. A Mac with 600,000 files in its apps needed about a day and a half, and any restart began the scan again. Each run now covers up to 4,000 files or 400 MB. The same files are scanned as before.
+- A long scan no longer keeps two more files open for every ClamAV run.
+- Stop and Pause now take effect within a few seconds, even in the middle of a ClamAV run. A paused scan repeats the run it was in when it resumes.
+- Empty startup files left behind by Google, Dropbox and Microsoft updaters are no longer reported as unreadable. They name no program, so macOS has nothing to start. If one gains contents, it's checked like any new startup item.
+- Setup no longer says a quick scan takes about two minutes.
+
 ## [0.1.0-alpha.6] - 2026-12-24
 
 Second round of verification testing. Every fix has a test that failed before it. See docs/VERIFICATION.md.

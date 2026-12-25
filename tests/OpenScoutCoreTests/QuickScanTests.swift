@@ -1,0 +1,105 @@
+import Foundation
+import XCTest
+@testable import OpenScoutCore
+
+/// The quick scan has to finish on a Mac with hundreds of thousands of files in its apps.
+final class QuickScanTests: XCTestCase {
+    func testBatchesCoverEveryFileOnceWithinBothCaps() {
+        let sizes: [String: Int64] = ["a": 10, "b": 95, "c": 5, "d": 500, "e": 1, "f": 1, "g": 1, "h": 1]
+        let files = sizes.keys.sorted()
+        var ranges: [[String]] = []
+        var index = 0
+        while index < files.count {
+            let range = ScanBatches.next(in: files, from: index, maxFiles: 3, maxBytes: 100, size: { sizes[$0]! })
+            XCTAssertFalse(range.isEmpty, "a scan always moves forward")
+            ranges.append(Array(files[range]))
+            index = range.upperBound
+        }
+        XCTAssertEqual(ranges, [["a"], ["b", "c"], ["d"], ["e", "f", "g"], ["h"]])
+        XCTAssertTrue(ScanBatches.next(in: files, from: files.count).isEmpty)
+    }
+
+    func testALargeBatchIsOneRunThatListsEveryFile() {
+        let runner = ListReadingRunner()
+        let files = (0..<1_000).map { "/d/file \($0)" }
+        let result = ClamAVEngine(clamscanPath: "/c", databaseDirectory: "/db", runner: runner).scan(paths: files)
+        XCTAssertEqual(runner.lists, [files], "one database load for the whole batch")
+        XCTAssertEqual(result.matches.map(\.path), ["/d/file 7"])
+        XCTAssertTrue(result.errors.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: runner.listPath), "the list is removed afterward")
+    }
+
+    func testNamesThatDontFitAListAreScannedAlone() {
+        let runner = ListReadingRunner()
+        let long = "/d/" + String(repeating: "x", count: 1_010)
+        let broken = "/d/two\nlines"
+        let files = (0..<300).map { "/d/\($0)" }
+        _ = ClamAVEngine(clamscanPath: "/c", databaseDirectory: "/db", runner: runner).scan(paths: files + [long, broken])
+        XCTAssertEqual(runner.lists, [files])
+        XCTAssertEqual(Set(runner.singles), [long, broken])
+    }
+
+    func testAnInterruptedScanIsNeverCleanAndKeepsWhatItFound() {
+        let runner = FakeRunner()
+        runner.results["/c"] = CommandResult(exitCode: -1, stdout: "/a: Bad FOUND\n", interrupted: true)
+        let report = ScanService(engines: [ClamAVEngine(clamscanPath: "/c", databaseDirectory: "/db", runner: runner)])
+            .scan(paths: ["/a", "/b"])
+        XCTAssertTrue(report.interrupted)
+        XCTAssertEqual(report.findings.map(\.evidence.path), ["/a"])
+        XCTAssertTrue(report.engineErrors.isEmpty, "stopping a scan isn't an engine failure")
+
+        runner.results["/c"] = CommandResult(exitCode: -1, stdout: "", interrupted: true)
+        XCTAssertFalse(ScanService(engines: [ClamAVEngine(clamscanPath: "/c", databaseDirectory: "/db", runner: runner)])
+            .scan(paths: ["/a"]).isClean)
+    }
+
+    func testARunningToolStopsSoonAfterItsAskedTo() {
+        let started = Date()
+        let result = ProcessCommandRunner(shouldInterrupt: { true }).run("/bin/sleep", ["30"], timeout: 60)
+        XCTAssertTrue(result.interrupted)
+        XCTAssertFalse(result.timedOut)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 10)
+    }
+
+    func testManyRunsInOneBlockDontLeaveFilesOpen() throws {
+        func openFiles() throws -> Int { try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count }
+        let tool = FileManager.default.isExecutableFile(atPath: "/usr/bin/true") ? "/usr/bin/true" : "/bin/true"
+        let runner = ProcessCommandRunner()
+        _ = runner.run(tool, [], timeout: 10)
+        let before = try openFiles()
+        for _ in 0..<40 { _ = runner.run(tool, [], timeout: 10) }
+        XCTAssertLessThan(try openFiles(), before + 20, "each run closes its pipes")
+    }
+
+    func testEmptyStartupFilesAreNotReported() throws {
+        let dir = try makeTempDir()
+        let empty = #"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict/></plist>"#
+        try Data(empty.utf8).write(to: dir.appendingPathComponent("com.example.empty.plist"))
+        let noLabel = #"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Program</key><string>/x</string></dict></plist>"#
+        try Data(noLabel.utf8).write(to: dir.appendingPathComponent("com.example.nolabel.plist"))
+        try Data("junk".utf8).write(to: dir.appendingPathComponent("com.example.junk.plist"))
+        let scan = StartupItemScanner.scan(directories: [dir])
+        XCTAssertTrue(scan.items.isEmpty)
+        XCTAssertEqual(scan.unreadable.map { URL(fileURLWithPath: $0).lastPathComponent },
+                       ["com.example.junk.plist", "com.example.nolabel.plist"], "anything with contents is still reported")
+    }
+}
+
+/// Reads the list clamscan was given, the way clamscan would, and finds something in one file.
+private final class ListReadingRunner: CommandRunner, @unchecked Sendable {
+    var lists: [[String]] = []
+    var singles: [String] = []
+    var listPath = ""
+    func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) -> CommandResult {
+        guard let option = arguments.first(where: { $0.hasPrefix("--file-list=") }) else {
+            singles.append(arguments.last ?? "")
+            return CommandResult(exitCode: 0, stdout: "")
+        }
+        listPath = String(option.dropFirst("--file-list=".count))
+        let text = (try? String(contentsOfFile: listPath, encoding: .utf8)) ?? ""
+        let files = text.split(separator: "\n").map(String.init)
+        lists.append(files)
+        return files.contains("/d/file 7") ? CommandResult(exitCode: 1, stdout: "/d/file 7: Bad FOUND\n")
+                                           : CommandResult(exitCode: 0, stdout: "")
+    }
+}

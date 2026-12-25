@@ -10,12 +10,15 @@ public struct CommandResult: Equatable, Sendable {
     public var stdout: String
     public var stderr: String
     public var timedOut: Bool
+    /// The run was ended early on request (a scan was stopped or paused), so its output is partial.
+    public var interrupted: Bool
 
-    public init(exitCode: Int32, stdout: String, stderr: String = "", timedOut: Bool = false) {
+    public init(exitCode: Int32, stdout: String, stderr: String = "", timedOut: Bool = false, interrupted: Bool = false) {
         self.exitCode = exitCode
         self.stdout = stdout
         self.stderr = stderr
         self.timedOut = timedOut
+        self.interrupted = interrupted
     }
 }
 
@@ -34,9 +37,22 @@ public struct ProcessCommandRunner: CommandRunner {
     /// Hard cap on captured output, so a misbehaving tool can't exhaust memory.
     public static let maxOutputBytes = 4 * 1024 * 1024
 
-    public init() {}
+    /// Asked about once a second while a tool runs. True ends the tool early.
+    private let shouldInterrupt: (@Sendable () -> Bool)?
+
+    public init(shouldInterrupt: (@Sendable () -> Bool)? = nil) { self.shouldInterrupt = shouldInterrupt }
 
     public func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) -> CommandResult {
+        // A scan makes many runs inside one block on a queue, and Foundation holds each run's pipes
+        // until that block ends. Without a pool per run, two files stayed open for every run.
+        #if canImport(ObjectiveC)
+        return autoreleasepool { runOnce(executable, arguments, timeout: timeout) }
+        #else
+        return runOnce(executable, arguments, timeout: timeout)
+        #endif
+    }
+
+    private func runOnce(_ executable: String, _ arguments: [String], timeout: TimeInterval) -> CommandResult {
         guard FileManager.default.isExecutableFile(atPath: executable) else {
             return CommandResult(exitCode: 127, stdout: "", stderr: "not executable: \(executable)")
         }
@@ -61,27 +77,31 @@ public struct ProcessCommandRunner: CommandRunner {
             return CommandResult(exitCode: 126, stdout: "", stderr: "\(error)")
         }
         var timedOut = false
-        if finished.wait(timeout: .now() + timeout) == .timedOut {
-            timedOut = true
+        var interrupted = false
+        let deadline = DispatchTime.now() + timeout
+        while finished.wait(timeout: shouldInterrupt == nil ? deadline : min(deadline, .now() + 1)) == .timedOut {
+            if shouldInterrupt?() == true { interrupted = true } else if .now() >= deadline { timedOut = true } else { continue }
             process.terminate()
             if finished.wait(timeout: .now() + 5) == .timedOut {
                 // The tool ignored SIGTERM. Kill it so it can't hold the helper's queue.
                 kill(process.processIdentifier, SIGKILL)
                 _ = finished.wait(timeout: .now() + 2)
             }
+            break
         }
         out.fileHandleForReading.readabilityHandler = nil
         err.fileHandleForReading.readabilityHandler = nil
-        if !timedOut {
-            // Only read to the end when the process exited normally. After a timeout a
+        if !timedOut && !interrupted {
+            // Only read to the end when the process exited normally. Otherwise a
             // grandchild could still hold the pipe open and block this read forever.
             outCollector.append(out.fileHandleForReading.readDataToEndOfFile())
             errCollector.append(err.fileHandleForReading.readDataToEndOfFile())
         }
-        return CommandResult(exitCode: timedOut ? -1 : process.terminationStatus,
+        return CommandResult(exitCode: timedOut || interrupted ? -1 : process.terminationStatus,
                              stdout: outCollector.string,
                              stderr: errCollector.string,
-                             timedOut: timedOut)
+                             timedOut: timedOut,
+                             interrupted: interrupted)
     }
 }
 

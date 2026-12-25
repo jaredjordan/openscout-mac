@@ -122,16 +122,21 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
 
     // MARK: Scanning
 
-    private func scanService() -> ScanService {
+    /// Longest one engine run may take. Archives can unpack to far more than their size on disk.
+    private static let engineTimeout: TimeInterval = 30 * 60
+
+    private func scanService(shouldInterrupt: (@Sendable () -> Bool)? = nil) -> ScanService {
+        let runner = ProcessCommandRunner(shouldInterrupt: shouldInterrupt)
         var engines: [ScanEngine] = []
         if let clam = Paths.tool("clamscan"),
            FileManager.default.fileExists(atPath: definitions.currentDirectory(source: "clamav").path) {
             engines.append(ClamAVEngine(clamscanPath: clam,
-                                        databaseDirectory: definitions.currentDirectory(source: "clamav").path))
+                                        databaseDirectory: definitions.currentDirectory(source: "clamav").path,
+                                        runner: runner, timeout: Self.engineTimeout))
         }
         let rules = definitions.currentDirectory(source: "yara").appendingPathComponent("rules.yarc")
         if let yara = Paths.tool("yara"), FileManager.default.fileExists(atPath: rules.path) {
-            engines.append(YaraEngine(yaraPath: yara, rulesPath: rules.path))
+            engines.append(YaraEngine(yaraPath: yara, rulesPath: rules.path, runner: runner))
         }
         let version = definitions.currentManifest(source: "clamav")?.version
         return ScanService(engines: engines, allowStore: allowStore, definitionsVersion: version)
@@ -176,11 +181,15 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
             : [Paths.home, URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/Library"),
                URL(fileURLWithPath: "/Users/Shared")]
         let files = enumerateFiles(roots: roots)
-        let service = scanService()
+        let service = scanService(shouldInterrupt: { [weak self] in
+            guard let self else { return true }
+            return self.isCancelled() || self.isUserPaused()
+                || (kind == .full && !userStarted
+                    && ScanPlanner.shouldPauseFullScan(conditions: SystemConditions.current()))
+        })
         var findings = 0
         var problems: [String] = []
         var skipped = 0
-        let batch = 200
         var index = 0
         while index < files.count {
             if isCancelled() { break }
@@ -195,9 +204,12 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
                 continue
             }
             setPaused(false)
-            let slice = Array(files[index..<min(index + batch, files.count)])
+            let slice = Array(files[ScanBatches.next(in: files, from: index)])
             let report = service.scan(paths: slice)
             report.findings.forEach(record)
+            // Stopped or paused partway. The checks above decide which, and a paused scan runs
+            // these files again when it resumes.
+            if report.interrupted { continue }
             findings += report.findings.count
             problems += report.engineErrors
             skipped += report.skipped.count

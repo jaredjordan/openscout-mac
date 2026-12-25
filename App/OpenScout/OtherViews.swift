@@ -55,7 +55,7 @@ struct FirstRunView: View {
                     .foregroundStyle(.secondary)
             default:
                 Text("Choose your first scan").font(.title2.bold())
-                Text("A quick scan takes about two minutes and starts now.")
+                Text("A quick scan checks your apps and Downloads. It starts now and runs in the background. With many apps, it can take several hours.")
                 Toggle("Also run a full scan every Sunday night, on power, pausing whenever you use the Mac", isOn: $scheduleFullScan)
             }
             Spacer()

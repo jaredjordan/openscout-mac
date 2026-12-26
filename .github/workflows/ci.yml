@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-macos:
+    name: Core tests (macOS)
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: swift --version && xcodebuild -version
+      - name: Build every package target
+        run: swift build
+      - name: Test
+        run: swift test --parallel
+
+  core-linux:
+    name: Core tests (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: swift --version
+      - name: Test
+        run: swift test --parallel
+
+  app:
+    name: App and helper build (macOS)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate
+      - name: Build
+        run: |
+          xcodebuild -quiet -project OpenScout.xcodeproj -scheme OpenScout -configuration Debug \
+            -destination 'platform=macOS,arch=arm64' CODE_SIGNING_ALLOWED=NO build
+      - name: Check bundle layout
+        run: |
+          app="$(find ~/Library/Developer/Xcode/DerivedData -path '*Debug/OpenScout.app' -maxdepth 6 | head -n 1)"
+          test -n "$app"
+          test -x "$app/Contents/MacOS/OpenScoutHelper"
+          test -f "$app/Contents/Library/LaunchAgents/com.jaredjordan.openscout.helper.plist"
+          test -f "$app/Contents/Resources/CHANGELOG.md"
+          plutil -lint "$app/Contents/Library/LaunchAgents/com.jaredjordan.openscout.helper.plist"
+
+  real-tools:
+    name: Real ClamAV and codesign (macOS)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ClamAV
+        run: brew install clamav && clamscan --version
+      - name: Build harmless test files
+        run: python3 -I scripts/make-clamav-fixtures.py "$RUNNER_TEMP/clamav-fixtures"
+      - name: Record what clamscan prints for each test file
+        run: bash scripts/clamav-probe.sh "$RUNNER_TEMP/clamav-fixtures" | tee "$RUNNER_TEMP/clamav-probe.txt"
+      - name: Record what codesign says about third-party apps
+        run: bash scripts/signature-probe.sh | tee "$RUNNER_TEMP/signature-probe.txt"
+      - name: Engine tests against real ClamAV and codesign
+        env:
+          OPENSCOUT_CLAMAV_FIXTURES: ${{ runner.temp }}/clamav-fixtures
+        run: OPENSCOUT_CLAMSCAN="$(command -v clamscan)" swift test --filter RealToolTests
+      - name: Thread-safety tests with the thread sanitizer
+        if: success() || failure()
+        run: swift test --sanitize=thread --filter ConcurrencyTests
+      - name: Keep the clamscan record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clamav-probe
+          path: |
+            ${{ runner.temp }}/clamav-probe.txt
+            ${{ runner.temp }}/signature-probe.txt
+
+  changelog:
+    name: Every code change is in the public log
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require a CHANGELOG.md entry when code changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed="$(git diff --name-only "$BASE"...HEAD)"
+          if echo "$changed" | grep -qE '^(Sources|App)/'; then
+            echo "$changed" | grep -qx 'CHANGELOG.md' || { echo "Code changed without a CHANGELOG.md entry."; exit 1; }
+          fi
+          echo "ok"

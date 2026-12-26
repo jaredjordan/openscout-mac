@@ -4,6 +4,12 @@ Every change to OpenScout is listed here, including detections that were added o
 
 ## [Unreleased]
 
+## [0.1.0-alpha.10] - 2026-12-25
+
+### Fixed
+- A file OpenScout isn't allowed to read is now found before ClamAV runs and counted as not fully scanned. ClamAV can say nothing about such a file, so in some cases it was passed over, or shown as clean in Downloads. In others it made the whole scan incomplete.
+- A file's name can no longer make a real read failure look like a blocked file.
+
 ## [0.1.0-alpha.9] - 2026-12-25
 
 ### Fixed

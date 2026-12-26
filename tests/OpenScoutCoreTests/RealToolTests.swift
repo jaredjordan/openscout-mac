@@ -61,6 +61,18 @@ final class RealToolTests: XCTestCase {
         XCTAssertTrue(result.errors.isEmpty, "\(result.errors)")
     }
 
+    func testRealClamAVNeverPassesOverALockedFile() throws {
+        try XCTSkipIf(NSUserName() == "root", "root can read every file")
+        let locked = try makeTempDir().appendingPathComponent("locked.txt")
+        try Data("x".utf8).write(to: locked)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        let gone = locked.path + "-gone"
+        let result = engine().scan(paths: [file("eicar.com"), locked.path, gone])
+        XCTAssertEqual(result.matches.map(\.path), [file("eicar.com")])
+        XCTAssertEqual(Set(result.skipped), [locked.path, gone])
+        XCTAssertTrue(result.errors.isEmpty, "\(result.errors)")
+    }
+
     func testRealClamAVBrokenDefinitionsAlwaysFailTheirTest() throws {
         let broken = try makeTempDir()
         try Data("not a signature\n".utf8).write(to: broken.appendingPathComponent("broken.hdb"))

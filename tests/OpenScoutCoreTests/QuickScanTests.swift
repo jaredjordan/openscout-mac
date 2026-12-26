@@ -85,6 +85,37 @@ final class QuickScanTests: XCTestCase {
         XCTAssertEqual(ScanService(engines: [engine]).scan(paths: ["/d/bad"]).engineErrors.count, 1)
     }
 
+    func testUnreadableFilesAreFoundBeforeTheScan() throws {
+        try XCTSkipIf(FileManager.default.currentUserIsRoot, "root can read every file")
+        let dir = try makeTempDir()
+        func make(_ name: String, mode: Int) throws -> String {
+            let path = dir.path + "/" + name
+            try Data("x".utf8).write(to: URL(fileURLWithPath: path))
+            try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: path)
+            return path
+        }
+        let fine = try make("fine", mode: 0o600)
+        let locked = try make("locked", mode: 0)
+        let lockedOddName = try make("locked\nodd", mode: 0)
+        let runner = FakeRunner()
+        runner.results["/c"] = CommandResult(exitCode: 0, stdout: "")
+        let engine = ClamAVEngine(clamscanPath: "/c", databaseDirectory: "/db", runner: runner)
+        let report = ScanService(engines: [engine]).scan(paths: [fine, locked, lockedOddName])
+        XCTAssertEqual(Set(report.skipped), [locked, lockedOddName], "never passed over in silence")
+        XCTAssertTrue(report.engineErrors.isEmpty)
+        XCTAssertEqual(runner.calls.count, 1)
+        XCTAssertEqual(runner.calls[0].1.last, fine, "only the readable file goes to clamscan")
+    }
+
+    func testAFileNameCantPassForTheReasonAFileWasntOpened() {
+        for name in ["/d/Operation not permitted.txt: Too many open files", "/d/Permission denied: Input/output error"] {
+            let path = String(name[..<name.range(of: ": ")!.lowerBound])
+            let problems = ClamAVEngine.classifyProblems("WARNING: Can't open file \(name)", inputs: [path], recursive: false)
+            XCTAssertTrue(problems.unreadable.isEmpty, name)
+            XCTAssertEqual(problems.other.count, 1, name)
+        }
+    }
+
     func testAnInterruptedScanIsNeverCleanAndKeepsWhatItFound() {
         let runner = FakeRunner()
         runner.results["/c"] = CommandResult(exitCode: -1, stdout: "/a: Bad FOUND\n", interrupted: true)
@@ -157,4 +188,8 @@ private final class ListReadingRunner: CommandRunner, @unchecked Sendable {
         return files.contains("/d/file 7") ? CommandResult(exitCode: 1, stdout: "/d/file 7: Bad FOUND\n")
                                            : CommandResult(exitCode: 0, stdout: "")
     }
+}
+
+private extension FileManager {
+    var currentUserIsRoot: Bool { NSUserName() == "root" }
 }

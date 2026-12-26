@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 /// One rule or signature that matched one file.
 public struct EngineMatch: Equatable, Sendable {
@@ -69,6 +74,14 @@ func fileByteCount(atPath path: String, fileManager: FileManager = .default) -> 
     return nil
 }
 
+/// True when the system refuses to let OpenScout read a file that's there: its permissions forbid
+/// it, or macOS protects it. A missing file, or any other failure, is left for the engine to report.
+func isReadBlocked(atPath path: String) -> Bool {
+    let descriptor = open(path, O_RDONLY | O_NONBLOCK)
+    guard descriptor < 0 else { close(descriptor); return false }
+    return errno == EACCES || errno == EPERM
+}
+
 /// ClamAV, run as a separate process. The project is Apache 2.0 and ClamAV is GPLv2,
 /// so OpenScout never links libclamav. See docs/decisions/0001-license-and-clamav.md.
 public struct ClamAVEngine: ScanEngine {
@@ -116,7 +129,11 @@ public struct ClamAVEngine: ScanEngine {
         // Files over the size limit are set aside before clamscan runs (see sizeLimitBytes).
         let oversized = files.filter { (fileByteCount(atPath: $0) ?? 0) > sizeLimitBytes }
         let oversizedSet = Set(oversized)
-        let candidates = files.filter { !oversizedSet.contains($0) }
+        // clamscan --infected prints nothing for a file its permissions forbid, so blocked files are
+        // found here. Otherwise one could pass as clean, or fail its whole batch.
+        let blocked = files.filter { !oversizedSet.contains($0) && isReadBlocked(atPath: $0) }
+        let setAside = oversizedSet.union(blocked)
+        let candidates = files.filter { !setAside.contains($0) }
         // An archive holding an entry over the limit is scanned, but only partly, so it's also
         // listed as not fully scanned unless something was found in it.
         let partial = candidates.filter { ArchiveInspector.hasEntry(atPath: $0, largerThan: sizeLimitBytes) }
@@ -133,7 +150,7 @@ public struct ClamAVEngine: ScanEngine {
             out.skipped += batch.skipped
             out.interrupted = batch.interrupted
         }
-        out.skipped += oversized
+        out.skipped += oversized + blocked
         for path in alone where !out.interrupted {
             let single = scanSingleUnsafe(path)
             out.interrupted = single.interrupted
@@ -323,12 +340,14 @@ public struct ClamAVEngine: ScanEngine {
             guard !line.isEmpty, !line.hasSuffix(" FOUND"), !line.hasSuffix(": OK") else { continue }
             // Warnings, such as the reminder that definitions are a week old, aren't failures.
             if line.hasPrefix("LibClamAV Warning") { continue }
-            if unreadableMarkers.contains(where: { line.contains($0) }) {
-                var body = line
-                if body.hasPrefix("WARNING: ") { body.removeFirst("WARNING: ".count) }
-                // A file macOS blocks is named inside the message: "Can't open file /path: Operation not permitted".
-                let named = body.hasPrefix(openFailurePrefix)
-                if named { body.removeFirst(openFailurePrefix.count) }
+            var body = line
+            if body.hasPrefix("WARNING: ") { body.removeFirst("WARNING: ".count) }
+            // A file macOS blocks is named inside the message: "Can't open file /path: Operation not permitted".
+            // Only the reason after the path counts, so a file's name can't pass for one.
+            let named = body.hasPrefix(openFailurePrefix)
+            if named { body.removeFirst(openFailurePrefix.count) }
+            let reason = named ? body.range(of: ": ", options: .backwards).map { String(body[$0.upperBound...]) } ?? body : line
+            if unreadableMarkers.contains(where: { reason.contains($0) }) {
                 if let colon = body.range(of: ": ", options: named ? .backwards : []), isWithin(String(body[..<colon.lowerBound]), inputs: inputs, recursive: recursive) {
                     // clamscan names a missing file twice (the error, then a WARNING line).
                     let path = String(body[..<colon.lowerBound])

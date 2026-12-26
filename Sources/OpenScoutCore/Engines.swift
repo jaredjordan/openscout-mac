@@ -310,7 +310,9 @@ public struct ClamAVEngine: ScanEngine {
     }
 
     static let unreadableMarkers = ["Access denied", "Permission denied", "No such file or directory",
-                                    "Can't open file or directory", "Can't access file"]
+                                    "Can't open file or directory", "Can't access file", "Operation not permitted"]
+
+    static let openFailurePrefix = "Can't open file "
 
     /// Splits clamscan's problem lines into per-file read problems (skipped) and everything else.
     public static func classifyProblems(_ output: String, inputs: Set<String>, recursive: Bool) -> (unreadable: [String], other: [String]) {
@@ -324,7 +326,10 @@ public struct ClamAVEngine: ScanEngine {
             if unreadableMarkers.contains(where: { line.contains($0) }) {
                 var body = line
                 if body.hasPrefix("WARNING: ") { body.removeFirst("WARNING: ".count) }
-                if let colon = body.range(of: ": "), isWithin(String(body[..<colon.lowerBound]), inputs: inputs, recursive: recursive) {
+                // A file macOS blocks is named inside the message: "Can't open file /path: Operation not permitted".
+                let named = body.hasPrefix(openFailurePrefix)
+                if named { body.removeFirst(openFailurePrefix.count) }
+                if let colon = body.range(of: ": ", options: named ? .backwards : []), isWithin(String(body[..<colon.lowerBound]), inputs: inputs, recursive: recursive) {
                     // clamscan names a missing file twice (the error, then a WARNING line).
                     let path = String(body[..<colon.lowerBound])
                     if !unreadable.contains(path) { unreadable.append(path) }

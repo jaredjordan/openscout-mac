@@ -4,6 +4,12 @@ Every change to OpenScout is listed here, including detections that were added o
 
 ## [Unreleased]
 
+## [0.1.0-alpha.9] - 2026-12-25
+
+### Fixed
+- Files macOS won't let OpenScout open, such as some Downloads when Full Disk Access is off, are now counted as not fully scanned. Before this, one such file marked the whole quick scan incomplete, and the scan started over within 15 minutes, every time.
+- Recent Activity no longer says every file it couldn't fully scan was too large.
+
 ## [0.1.0-alpha.8] - 2026-12-25
 
 ### Fixed

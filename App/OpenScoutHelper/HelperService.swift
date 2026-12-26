@@ -237,7 +237,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
             if cancelled { outcome = "stopped" }
             else if !uniqueProblems.isEmpty { outcome = "incomplete, \(uniqueProblems.count) engine problems" }
             else { outcome = findings == 0 ? "nothing found" : "\(findings) found" }
-            let note = skipped > 0 ? ", \(skipped) files too large to scan fully" : ""
+            let note = skipped > 0 ? ", \(skipped) files not fully scanned" : ""
             state.activity.append(ActivityEntry(text: "\(name), \(outcome)\(note)"))
         }
     }

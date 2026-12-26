@@ -67,6 +67,24 @@ final class QuickScanTests: XCTestCase {
         XCTAssertEqual(mixed.engineErrors.count, 1)
     }
 
+    func testFilesMacOSBlocksAreSkippedAndDontFailTheScan() {
+        // clamscan names a file macOS won't let it open inside the message, not at the start of the line.
+        let blocked = "/d/WhatsApp Image: 1.jpeg"
+        let runner = FakeRunner()
+        let engine = ClamAVEngine(clamscanPath: "/c", databaseDirectory: "/db", runner: runner)
+        runner.results["/c"] = CommandResult(
+            exitCode: 2, stdout: "/d/bad: Bad FOUND\n", stderr: "WARNING: Can't open file \(blocked): Operation not permitted\n")
+        let report = ScanService(engines: [engine]).scan(paths: ["/d/bad", blocked])
+        XCTAssertEqual(report.skipped, [blocked])
+        XCTAssertEqual(report.findings.map(\.evidence.path), ["/d/bad"])
+        XCTAssertTrue(report.engineErrors.isEmpty, "\(report.engineErrors)")
+
+        // The same message about anything that wasn't being scanned is still an engine problem.
+        runner.results["/c"] = CommandResult(
+            exitCode: 2, stdout: "", stderr: "WARNING: Can't open file /db/daily.cld: Operation not permitted\n")
+        XCTAssertEqual(ScanService(engines: [engine]).scan(paths: ["/d/bad"]).engineErrors.count, 1)
+    }
+
     func testAnInterruptedScanIsNeverCleanAndKeepsWhatItFound() {
         let runner = FakeRunner()
         runner.results["/c"] = CommandResult(exitCode: -1, stdout: "/a: Bad FOUND\n", interrupted: true)

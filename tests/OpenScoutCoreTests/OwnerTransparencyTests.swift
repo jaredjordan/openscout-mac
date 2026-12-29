@@ -68,6 +68,7 @@ final class OwnerTransparencyTests: XCTestCase {
             let walk = FileWalker.walk(roots: [URL(fileURLWithPath: root.path + "/.")],
                                        excluding: [skip.appendingPathComponent("skip").path])
             XCTAssertFalse(walk.files.contains { $0.hasSuffix("two") }, "\(root.lastPathComponent), \(skip.lastPathComponent)")
+            XCTAssertTrue(walk.files.contains { $0.hasSuffix("one") }, "the rest is still scanned")
         }
     }
 

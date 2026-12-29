@@ -56,6 +56,21 @@ final class OwnerTransparencyTests: XCTestCase {
         XCTAssertEqual(walk.gaps, [])
     }
 
+    func testALeftOutFolderIsLeftOutUnderEitherOfItsNames() throws {
+        let dir = try makeTempDir()
+        let fm = FileManager.default
+        let real = dir.appendingPathComponent("real"), alias = dir.appendingPathComponent("alias")
+        try fm.createDirectory(at: real.appendingPathComponent("skip"), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: alias, withDestinationURL: real)
+        for name in ["one", "skip/two"] { try Data("x".utf8).write(to: real.appendingPathComponent(name)) }
+        for (root, skip) in [(real, alias), (alias, real), (alias, alias)] {
+            // A trailing "/." makes the walk go through the link, as it does for /var on a Mac.
+            let walk = FileWalker.walk(roots: [URL(fileURLWithPath: root.path + "/.")],
+                                       excluding: [skip.appendingPathComponent("skip").path])
+            XCTAssertFalse(walk.files.contains { $0.hasSuffix("two") }, "\(root.lastPathComponent), \(skip.lastPathComponent)")
+        }
+    }
+
     func testAFolderItCantOpenIsReported() throws {
         try XCTSkipIf(NSUserName() == "root", "root can open every folder")
         let dir = try makeTempDir()

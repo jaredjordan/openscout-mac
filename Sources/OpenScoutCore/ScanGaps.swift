@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 /// Why a file or folder wasn't checked, or was only partly checked.
 public enum GapReason: String, Codable, CaseIterable, Sendable {
@@ -69,10 +74,20 @@ public struct FileWalk: Equatable, Sendable {
 
 /// Lists the files a scan covers, and every folder it couldn't look inside.
 public enum FileWalker {
+    /// The path with every symbolic link in it followed, or nil when it can't be resolved.
+    static func realPath(_ path: String) -> String? {
+        guard let resolved = realpath(path, nil) else { return nil }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+
     /// Folders that don't exist are left out, since there's nothing in them to miss. Symbolic
     /// links aren't followed.
     public static func walk(roots: [URL], excluding skip: [String], fileManager: FileManager = .default) -> FileWalk {
         var out = FileWalk()
+        // One folder can have two names, such as /var and /private/var. Left-out folders are
+        // matched by either, so a scan never looks inside one because of its name.
+        let skip = skip + skip.compactMap(realPath)
         for root in roots {
             if isMissing(atPath: root.path) { continue }
             if isReadBlocked(atPath: root.path) {
@@ -99,6 +114,9 @@ public enum FileWalker {
                 }
                 if values.isRegularFile == true {
                     out.files.append(url.path)
+                } else if values.isDirectory == true, let real = realPath(url.path),
+                          ScanTargets.isExcluded(real, by: skip) {
+                    walker.skipDescendants()
                 } else if values.isDirectory == true, isReadBlocked(atPath: url.path) {
                     out.gaps.append(ScanGap(path: url.path, reason: .folderNotAllowed))
                     walker.skipDescendants()

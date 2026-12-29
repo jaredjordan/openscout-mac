@@ -13,7 +13,7 @@ struct MenuContent: View {
 
         ForEach(model.notices) { notice in
             // The full text is in the window, since a menu line can't wrap.
-            Button(notice.isProblem ? "Something didn't work. See Why…" : "Quarantine finished. See Details…") {
+            Button(notice.isProblem ? "Something didn't work. See Why…" : "News from OpenScout. See Details…") {
                 openWindow(id: "main")
             }
         }

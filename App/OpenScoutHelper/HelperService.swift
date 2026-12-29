@@ -43,6 +43,12 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
     func start() {
         Notifier.registerCategories()
         UNUserNotificationCenter.current().delegate = self
+        if let build = HelperIdentity.build, store.read(\.helperBuild) != build {
+            store.update {
+                $0.helperBuild = build
+                $0.activity.append(ActivityEntry(text: OwnerMessages.helperNowRunning(build: build)))
+            }
+        }
         definitions.recoverIfNeeded(source: "clamav")
         definitions.recoverIfNeeded(source: "yara")
         let startupDirs = StartupLocations.standard(home: Paths.home)
@@ -394,7 +400,8 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
                                 problems: problems,
                                 heldDefinitions: held,
                                 lastQuickResult: state.lastQuickResult, lastFullResult: state.lastFullResult,
-                                missingFindings: state.findings.filter { isMissing(atPath: $0.evidence.path) }.map(\.id))
+                                missingFindings: state.findings.filter { isMissing(atPath: $0.evidence.path) }.map(\.id),
+                                helperBuild: HelperIdentity.build)
         }
     }
 

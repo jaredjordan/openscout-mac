@@ -5,6 +5,9 @@ import OpenScoutCore
 public enum HelperIdentity {
     public static let machServiceName = "com.jaredjordan.openscout.helper"
     public static let launchAgentPlistName = "com.jaredjordan.openscout.helper.plist"
+    /// The build this process started from. Read once at launch, because an update can replace
+    /// the files on disk while an old process keeps running.
+    public static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
 }
 
 /// Snapshot the app shows. Sent over XPC as JSON so both sides share one Codable model.
@@ -35,6 +38,8 @@ public struct HelperStatus: Codable, Equatable, Sendable {
     public var lastFullResult: ScanSummary?
     /// Findings whose file is no longer there.
     public var missingFindings: [UUID]?
+    /// The build the running helper started from. nil from helpers before 0.1.0-alpha.12.
+    public var helperBuild: String?
 
     public init(mark: MarkState, accessibilityLabel: String, fullDiskAccess: Bool?, lastQuickScan: Date?,
                 lastFullScan: Date?, lastDefinitionsUpdate: Date?, definitionsVersion: String?,
@@ -42,7 +47,8 @@ public struct HelperStatus: Codable, Equatable, Sendable {
                 posture: [PostureResult], recentActivity: [ActivityEntry], settings: ScanSettings,
                 problems: [String]?, heldDefinitions: HeldDefinitionsSummary? = nil,
                 lastQuickResult: ScanSummary? = nil, lastFullResult: ScanSummary? = nil,
-                missingFindings: [UUID]? = nil) {
+                missingFindings: [UUID]? = nil, helperBuild: String? = nil) {
+        self.helperBuild = helperBuild
         self.lastQuickResult = lastQuickResult
         self.lastFullResult = lastFullResult
         self.missingFindings = missingFindings

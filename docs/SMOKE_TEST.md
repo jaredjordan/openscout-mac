@@ -32,3 +32,4 @@ open OpenScout.xcodeproj    # build and run the OpenScout scheme (Debug)
 | 15 | Nothing hidden | With Full Disk Access off, start a scan while a finding is open | The menu shows the scan with Pause and Stop, the finding, and the Full Disk Access line together |
 | 16 | What was missed | Let a quick scan finish with an unreadable file in Downloads | The menu says how many couldn't be checked. Not Checked names the file and why |
 | 17 | Errors stay | Quarantine an item, put a new file with the same name in its old place, then Restore | A plain message says a file is already there. It stays until Dismiss is pressed |
+| 18 | Old helper after an update | With an older version's helper running, open the new version | Within about 30 seconds a message says the helper was restarted. Recent Activity says so too |

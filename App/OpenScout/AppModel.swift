@@ -28,6 +28,7 @@ final class AppModel: ObservableObject {
     private var connection: NSXPCConnection?
     private var timer: Timer?
     private var started = false
+    private var helperRestart = HelperRestart.idle
 
     var mark: MarkState { status?.mark ?? .unprotected }
 
@@ -47,7 +48,7 @@ final class AppModel: ObservableObject {
     private func scheduleRegistrationCheck() {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(10))
-            guard let self, self.status == nil, HelperRegistration.status == .enabled else { return }
+            guard let self, self.status == nil, self.helperRestart == .idle, HelperRegistration.status == .enabled else { return }
             do {
                 try await HelperRegistration.refreshRegistration()
                 self.connection?.invalidate()
@@ -55,6 +56,28 @@ final class AppModel: ObservableObject {
             } catch {
                 self.lastError = "OpenScout's helper isn't running. Open System Settings > General > Login Items and allow OpenScout."
             }
+        }
+    }
+
+    /// Replaces a helper left over from an older version, and tells the owner how it went.
+    private func checkHelperBuild(answered: HelperStatus?) {
+        switch helperRestart.next(window: HelperIdentity.build, helper: answered?.helperBuild, helperAnswered: answered != nil,
+                                  scanRunning: answered?.scanProgress != nil, now: Date()) {
+        case .nothing:
+            break
+        case .restart:
+            Task { @MainActor [weak self] in
+                // A failure here shows up as no answer from the new helper, which is told below.
+                try? await HelperRegistration.refreshRegistration()
+                guard let self else { return }
+                self.connection?.invalidate()
+                self.connect()
+            }
+        case .tellRestarted(let scanWasRunning):
+            notices.removeAll { $0.text == OwnerMessages.helperStuck }
+            addNotice(OwnerMessages.helperRestarted(scanWasRunning: scanWasRunning), isProblem: false)
+        case .tellStuck:
+            addNotice(OwnerMessages.helperStuck, isProblem: true)
         }
     }
 
@@ -83,6 +106,7 @@ final class AppModel: ObservableObject {
         if status != nil && Date().timeIntervalSince(lastGoodStatus) > 10 {
             status = nil
         }
+        if status == nil { checkHelperBuild(answered: nil) }
         helper()?.status { [weak self] data, error in
             Task { @MainActor in
                 guard let self else { return }
@@ -90,6 +114,7 @@ final class AppModel: ObservableObject {
                     self.status = decoded
                     self.lastGoodStatus = Date()
                     self.lastError = nil
+                    self.checkHelperBuild(answered: decoded)
                 }
                 if let error { self.lastError = error }
             }
@@ -106,6 +131,11 @@ final class AppModel: ObservableObject {
     /// on screen until they dismiss it.
     private func perform(_ action: String,
                          _ body: (OpenScoutHelperProtocol, @escaping (_ note: String?, _ problem: String?) -> Void) -> Void) {
+        // An older helper can read a request differently, so nothing is sent until the right one answers.
+        guard let status, HelperRestart.matches(window: HelperIdentity.build, helper: status.helperBuild) else {
+            addNotice(OwnerMessages.waitingForHelper(action), isProblem: true)
+            return
+        }
         if connection == nil { connect() }
         let proxy = connection?.remoteObjectProxyWithErrorHandler { [weak self] _ in
             Task { @MainActor in

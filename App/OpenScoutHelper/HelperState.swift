@@ -24,6 +24,8 @@ struct PersistedState: Codable {
     /// by an older version still loads.
     var lastQuickResult: ScanSummary?
     var lastFullResult: ScanSummary?
+    /// The build that ran last, so a restart into a new version is written to Recent Activity.
+    var helperBuild: String?
 }
 
 /// Where OpenScout keeps its data. Owner-only.

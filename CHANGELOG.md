@@ -4,6 +4,11 @@ Every change to OpenScout is listed here, including detections that were added o
 
 ## [Unreleased]
 
+## [0.1.0-alpha.12] - 2026-12-29
+
+### Fixed
+- After an update, OpenScout now notices when its background helper is still from the older version, and restarts it once. It tells you when the new helper is running, or that it isn't, and whether a scan had to stop. Until then it sends nothing to the old helper, which could misread it. The restart is also in Recent Activity.
+
 ## [0.1.0-alpha.11] - 2026-12-29
 
 OpenScout now tells the Mac's owner what it couldn't check, what failed, and what it really did.

@@ -4,6 +4,26 @@ Every change to OpenScout is listed here, including detections that were added o
 
 ## [Unreleased]
 
+## [0.1.0-alpha.11] - 2026-12-29
+
+OpenScout now tells the Mac's owner what it couldn't check, what failed, and what it really did.
+
+### Added
+- A Not Checked page lists every file and folder the last scans couldn't check in full, with the reason for each. It names up to 500 and counts the rest.
+- Settings and setup now say what ClamAV's updater sends when it gets the list of known viruses: its version, the type of Mac, and a random ID number. The Report False Positive button says what it sends to GitHub.
+- When Full Disk Access is off but System Settings shows OpenScout as on, OpenScout explains that the permission may belong to an older copy, and how to fix it.
+- A finding whose file is gone now says so, and can be taken off the list.
+
+### Fixed
+- "Nothing found" is no longer shown without the number of files and folders that couldn't be checked.
+- Folders macOS doesn't let OpenScout open are now counted. Before, they were passed over in silence. A scan that can't open any of its folders is reported as a problem, not as finished.
+- The menu now shows a running scan, its Pause and Stop buttons, findings and problems even when Full Disk Access is off. Before, that one message hid the rest.
+- A message about something that didn't work now stays until you dismiss it. Before, it was gone in about two seconds.
+- Quarantining a startup item now says that the program itself stays on the Mac, and whether OpenScout could stop it.
+- "Signed by: Nobody" is only shown after a check. OpenScout now checks who made each file ClamAV flags, up to 50 in one run, and says "Not checked" for the rest. A broken signature is no longer shown as if its maker could be trusted.
+- If a restored file can't be saved as allowed, OpenScout says the file was restored. Before, it said the restore failed.
+- "Nothing leaves your Mac" in setup is replaced with what is really sent.
+
 ## [0.1.0-alpha.10] - 2026-12-25
 
 ### Fixed

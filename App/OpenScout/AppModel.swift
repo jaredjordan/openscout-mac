@@ -3,12 +3,22 @@ import OpenScoutCore
 import OpenScoutMac
 import SwiftUI
 
+/// Something the owner should know about an action they took. Stays until they dismiss it.
+struct Notice: Identifiable, Equatable {
+    let id = UUID()
+    let text: String
+    let isProblem: Bool
+}
+
 /// The app's view of the helper. Polls status every two seconds while open.
 @MainActor
 final class AppModel: ObservableObject {
     @Published var status: HelperStatus?
     @Published var quarantine: [QuarantineRecord] = []
+    /// Trouble reaching the helper. Cleared as soon as it answers again.
     @Published var lastError: String?
+    /// Results of the owner's own actions. Never cleared by a refresh.
+    @Published private(set) var notices: [Notice] = []
     @Published var hidePaths = false
     @Published var selectedFindingID: Finding.ID?
     /// Set to open the main window on a section, for example from the menu.
@@ -92,44 +102,82 @@ final class AppModel: ObservableObject {
         }
     }
 
-    nonisolated private func handle(_ error: String?) {
-        Task { @MainActor in
-            self.lastError = error
-            self.refresh()
+    /// Runs one of the owner's actions. If it fails, or the helper never gets it, the reason stays
+    /// on screen until they dismiss it.
+    private func perform(_ action: String,
+                         _ body: (OpenScoutHelperProtocol, @escaping (_ note: String?, _ problem: String?) -> Void) -> Void) {
+        if connection == nil { connect() }
+        let proxy = connection?.remoteObjectProxyWithErrorHandler { [weak self] _ in
+            Task { @MainActor in
+                self?.status = nil
+                self?.addNotice("\(action) may not have worked, because OpenScout's background helper stopped answering.", isProblem: true)
+            }
+        } as? OpenScoutHelperProtocol
+        guard let proxy else {
+            addNotice("\(action) didn't work, because OpenScout's background helper isn't running.", isProblem: true)
+            return
+        }
+        body(proxy) { [weak self] note, problem in
+            Task { @MainActor in
+                if let problem { self?.addNotice(problem, isProblem: true) }
+                if let note { self?.addNotice(note, isProblem: false) }
+                self?.refresh()
+            }
         }
     }
 
-    func scanNow() { helper()?.startScan(kind: ScanKind.quick.rawValue) { [weak self] in self?.handle($0) } }
-    func pause() { helper()?.pauseScan { [weak self] in self?.handle($0) } }
-    func resume() { helper()?.resumeScan { [weak self] in self?.handle($0) } }
-    func stop() { helper()?.stopScan { [weak self] in self?.handle($0) } }
-    func updateDefinitions() { helper()?.updateDefinitions { [weak self] in self?.handle($0) } }
+    private func addNotice(_ text: String, isProblem: Bool) {
+        notices.removeAll { $0.text == text }
+        notices.append(Notice(text: text, isProblem: isProblem))
+    }
+
+    func dismiss(_ notice: Notice) { notices.removeAll { $0.id == notice.id } }
+
+    func scanNow() { perform("Starting the scan") { h, done in h.startScan(kind: ScanKind.quick.rawValue) { done(nil, $0) } } }
+    func pause() { perform("Pausing the scan") { h, done in h.pauseScan { done(nil, $0) } } }
+    func resume() { perform("Resuming the scan") { h, done in h.resumeScan { done(nil, $0) } } }
+    func stop() { perform("Stopping the scan") { h, done in h.stopScan { done(nil, $0) } } }
+    func updateDefinitions() {
+        perform("Getting the newest virus list") { h, done in h.updateDefinitions { done(nil, $0) } }
+    }
 
     func updateSettings(_ change: (inout ScanSettings) -> Void) {
         var settings = status?.settings ?? ScanSettings()
         change(&settings)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(settings) else { return }
-        helper()?.updateSettings(data) { [weak self] in self?.handle($0) }
+        guard let data = try? encoder.encode(settings) else {
+            addNotice("Your settings couldn't be saved.", isProblem: true)
+            return
+        }
+        perform("Saving your settings") { h, done in h.updateSettings(data) { done(nil, $0) } }
     }
 
     func quarantine(_ finding: Finding) {
-        helper()?.quarantine(findingID: finding.id.uuidString) { [weak self] in self?.handle($0) }
+        perform("Quarantine") { h, done in h.quarantine(findingID: finding.id.uuidString) { done($0, $1) } }
     }
+
+    /// Takes a finding off the list when its file is gone.
+    func removeMissing(_ finding: Finding) {
+        perform("Taking it off the list") { h, done in h.removeMissing(findingID: finding.id.uuidString) { done(nil, $0) } }
+    }
+
+    func isMissing(_ finding: Finding) -> Bool { status?.missingFindings?.contains(finding.id) ?? false }
 
     /// Only call after the confirmation dialog.
     func allowConfirmed(_ finding: Finding) {
-        helper()?.allow(findingID: finding.id.uuidString, confirmed: true) { [weak self] in self?.handle($0) }
+        perform("Allow") { h, done in h.allow(findingID: finding.id.uuidString, confirmed: true) { done(nil, $0) } }
     }
 
     /// Only call after the confirmation dialog, which lists what the held set flagged.
     func releaseHeldDefinitionsConfirmed(_ held: HeldDefinitionsSummary) {
-        helper()?.releaseHeldDefinitions(version: held.version, confirmed: true) { [weak self] in self?.handle($0) }
+        perform("Installing the virus list") { h, done in
+            h.releaseHeldDefinitions(version: held.version, confirmed: true) { done(nil, $0) }
+        }
     }
 
     func restore(_ record: QuarantineRecord) {
-        helper()?.restore(recordID: record.id.uuidString) { [weak self] in self?.handle($0) }
+        perform("Restore") { h, done in h.restore(recordID: record.id.uuidString) { done(nil, $0) } }
     }
 
     func display(_ path: String) -> String {

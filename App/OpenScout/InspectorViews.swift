@@ -2,7 +2,7 @@ import AppKit
 import OpenScoutCore
 import SwiftUI
 
-/// Every claim on this panel comes from the file itself.
+/// Every claim on this panel comes from a check OpenScout ran. Anything it didn't check says so.
 struct FindingInspector: View {
     @EnvironmentObject var model: AppModel
     let finding: Finding
@@ -19,17 +19,26 @@ struct FindingInspector: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                 EvidenceList(evidence: finding.evidence)
-                HStack {
-                    Button("Quarantine") { model.quarantine(finding) }
-                        .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.return, modifiers: [.command])
-                    Button("Allow…") { confirmingAllow = true }
-                    Button("Show in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: finding.evidence.path)])
+                if model.isMissing(finding) {
+                    Text(OwnerMessages.fileGone)
+                    Button("Take It Off the List") { model.removeMissing(finding) }
+                } else {
+                    Text(finding.evidence.engine == .startupWatcher ? OwnerMessages.quarantineStartupItem
+                                                                    : OwnerMessages.quarantineFile)
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        Button("Quarantine") { model.quarantine(finding) }
+                            .buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.return, modifiers: [.command])
+                        Button("Allow…") { confirmingAllow = true }
+                        Button("Show in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: finding.evidence.path)])
+                        }
                     }
                 }
                 Button("Report False Positive") { reportFalsePositive() }
                     .buttonStyle(.link)
+                Text(OwnerMessages.reportSends).font(.caption).foregroundStyle(.secondary)
             }
             .padding()
         }
@@ -50,8 +59,8 @@ struct FindingInspector: View {
         Engine: \(e.engine.rawValue)
         SHA-256: \(e.sha256 ?? "unknown")
         Definitions: \(e.definitionsVersion ?? "unknown")
-        Signer: \(e.signer ?? "none")
-        Team ID: \(e.teamID ?? "none")
+        Signer: \(e.signerLine)
+        Team ID: \(e.teamIDLine)
         Match: \(e.matchDetail ?? "none")
         """
         // Public issue: never include the user's home folder path.
@@ -77,9 +86,9 @@ struct EvidenceList: View {
             row("Rule", evidence.ruleID, copy: evidence.ruleID)
             if let match = evidence.matchDetail { row("Match", match, copy: match) }
             row("Definitions", evidence.definitionsVersion ?? "Not applicable")
-            row("Signed by", evidence.signer ?? "Nobody")
-            row("Team ID", evidence.teamID ?? "None", copy: evidence.teamID)
-            if let notarized = evidence.notarized { row("Notarized", notarized ? "Yes" : "No") }
+            row("Signed by", evidence.signerLine)
+            row("Team ID", evidence.teamIDLine, copy: evidence.teamID)
+            if let notarized = evidence.notarizedLine { row("Notarized", notarized) }
         }
     }
 
@@ -126,6 +135,7 @@ struct QuarantineView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         Text(URL(fileURLWithPath: record.originalPath).lastPathComponent).font(.title2.bold())
                         Text("Moved here by rule \(record.finding.evidence.ruleID).")
+                        if let note = record.note { Text(note) }
                         EvidenceList(evidence: record.finding.evidence)
                         Text("What Restore does").font(.headline)
                         Text("Puts it back where it was, with the same permissions, and allows this exact file so it isn't flagged again. A changed file is still checked.")

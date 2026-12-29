@@ -139,7 +139,8 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
             engines.append(YaraEngine(yaraPath: yara, rulesPath: rules.path, runner: runner))
         }
         let version = definitions.currentManifest(source: "clamav")?.version
-        return ScanService(engines: engines, allowStore: allowStore, definitionsVersion: version)
+        return ScanService(engines: engines, allowStore: allowStore, definitionsVersion: version,
+                           signature: { [signatures] in signatures.check(path: $0) })
     }
 
     private func scanNewDownloads(_ paths: [String]) {
@@ -180,7 +181,10 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
             ? ScanTargets.quickScanRoots(home: Paths.home)
             : [Paths.home, URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/Library"),
                URL(fileURLWithPath: "/Users/Shared")]
-        let files = enumerateFiles(roots: roots)
+        let walk = FileWalker.walk(roots: roots, excluding: [
+            Paths.support.path, "/Library/Caches", Paths.home.appendingPathComponent("Library/Caches").path,
+        ])
+        let files = walk.files
         let service = scanService(shouldInterrupt: { [weak self] in
             guard let self else { return true }
             return self.isCancelled() || self.isUserPaused()
@@ -188,8 +192,9 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
                     && ScanPlanner.shouldPauseFullScan(conditions: SystemConditions.current()))
         })
         var findings = 0
-        var problems: [String] = []
-        var skipped = 0
+        var gaps = walk.gaps
+        // With nothing to scan and folders it couldn't open, an empty result must not read as clean.
+        var problems: [String] = files.isEmpty && !gaps.isEmpty ? [OwnerMessages.noFoldersOpened] : []
         var index = 0
         while index < files.count {
             if isCancelled() { break }
@@ -212,7 +217,7 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
             if report.interrupted { continue }
             findings += report.findings.count
             problems += report.engineErrors
-            skipped += report.skipped.count
+            gaps += report.gaps
             index += slice.count
             setProgress(Double(index) / Double(max(files.count, 1)))
         }
@@ -222,6 +227,8 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         control.unlock()
         let name = kind == .quick ? "Quick scan" : "Full scan"
         let uniqueProblems = Array(Set(problems)).sorted()
+        let summary = ScanSummary(kind: kind, finishedAt: Date(), filesListed: files.count, found: findings,
+                                  gaps: gaps, complete: uniqueProblems.isEmpty)
         store.update { state in
             // A stopped scan proves nothing, so it never clears an earlier failure.
             if !cancelled { state.lastScanProblems = uniqueProblems }
@@ -233,30 +240,12 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
             if !cancelled && uniqueProblems.isEmpty {
                 if kind == .quick { state.lastQuickScan = Date() } else { state.lastFullScan = Date() }
             }
-            let outcome: String
-            if cancelled { outcome = "stopped" }
-            else if !uniqueProblems.isEmpty { outcome = "incomplete, \(uniqueProblems.count) engine problems" }
-            else { outcome = findings == 0 ? "nothing found" : "\(findings) found" }
-            let note = skipped > 0 ? ", \(skipped) files not fully scanned" : ""
-            state.activity.append(ActivityEntry(text: "\(name), \(outcome)\(note)"))
-        }
-    }
-
-    private func enumerateFiles(roots: [URL]) -> [String] {
-        var files: [String] = []
-        let skip = [Paths.support.path, "/Library/Caches", Paths.home.appendingPathComponent("Library/Caches").path]
-        for root in roots {
-            guard let walker = FileManager.default.enumerator(
-                at: root, includingPropertiesForKeys: [.isRegularFileKey],
-                options: [], errorHandler: { _, _ in true }) else { continue }
-            for case let url as URL in walker {
-                if ScanTargets.isExcluded(url.path, by: skip) { walker.skipDescendants(); continue }
-                if (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
-                    files.append(url.path)
-                }
+            if !cancelled {
+                if kind == .quick { state.lastQuickResult = summary } else { state.lastFullResult = summary }
             }
+            state.activity.append(ActivityEntry(text: cancelled ? "\(name) stopped before it finished"
+                                                               : OwnerMessages.activityLine(summary)))
         }
-        return files
     }
 
     private func record(_ finding: Finding) {
@@ -403,7 +392,9 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
                                 recentActivity: Array(state.activity.suffix(20).reversed()),
                                 settings: state.settings,
                                 problems: problems,
-                                heldDefinitions: held)
+                                heldDefinitions: held,
+                                lastQuickResult: state.lastQuickResult, lastFullResult: state.lastFullResult,
+                                missingFindings: state.findings.filter { isMissing(atPath: $0.evidence.path) }.map(\.id))
         }
     }
 
@@ -432,25 +423,55 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         reply(nil)
     }
 
-    func quarantine(findingID: String, reply: @escaping (String?) -> Void) {
+    func quarantine(findingID: String, reply: @escaping (String?, String?) -> Void) {
         guard let id = UUID(uuidString: findingID),
               let finding = store.read({ $0.findings.first { $0.id == id } }) else {
-            return reply("That finding no longer exists")
+            return reply(nil, "That finding is no longer on the list.")
+        }
+        let path = finding.evidence.path
+        let name = URL(fileURLWithPath: path).lastPathComponent
+        // The missing file is checked first, so nothing is stopped for a quarantine that can't happen.
+        guard !isMissing(atPath: path) else {
+            return reply(nil, "Couldn't quarantine \(name). \(OwnerMessages.explain(QuarantineError.sourceMissing(path)))")
+        }
+        var note: String?
+        var outcome: StartupStopOutcome?
+        if finding.evidence.engine == .startupWatcher {
+            let item = try? StartupItemParser.parse(plistAt: URL(fileURLWithPath: path))
+            let result = item.map {
+                StartupJob.stop(plistPath: path, label: $0.label, uid: getuid(), runner: ProcessCommandRunner())
+            } ?? .unknown
+            outcome = result
+            note = OwnerMessages.startupQuarantined(name: name, program: item?.program, outcome: result)
         }
         do {
-            if finding.evidence.engine == .startupWatcher,
-               let item = try? StartupItemParser.parse(plistAt: URL(fileURLWithPath: finding.evidence.path)) {
-                stopJobIfItOwns(plistPath: finding.evidence.path, label: item.label)
-            }
-            try quarantineStore.quarantine(fileAt: URL(fileURLWithPath: finding.evidence.path), finding: finding)
+            try quarantineStore.quarantine(fileAt: URL(fileURLWithPath: path), finding: finding, note: note)
             store.update {
                 $0.findings.removeAll { $0.id == id }
-                $0.activity.append(ActivityEntry(text: "Quarantined \(URL(fileURLWithPath: finding.evidence.path).lastPathComponent)"))
+                $0.activity.append(ActivityEntry(text: note ?? "Quarantined \(name)"))
             }
-            reply(nil)
+            reply(note, nil)
         } catch {
-            reply("Couldn't quarantine: \(error)")
+            let problem = OwnerMessages.quarantineFailed(name: name, error: error, outcome: outcome)
+            store.log(problem)
+            reply(nil, problem)
         }
+    }
+
+    func removeMissing(findingID: String, reply: @escaping (String?) -> Void) {
+        guard let id = UUID(uuidString: findingID),
+              let finding = store.read({ $0.findings.first { $0.id == id } }) else {
+            return reply("That finding is no longer on the list.")
+        }
+        let name = URL(fileURLWithPath: finding.evidence.path).lastPathComponent
+        guard isMissing(atPath: finding.evidence.path) else {
+            return reply("\(name) is still there, so it stays on the list. Quarantine it or allow it instead.")
+        }
+        store.update {
+            $0.findings.removeAll { $0.id == id }
+            $0.activity.append(ActivityEntry(text: "Took \(name) off the list because the file is gone"))
+        }
+        reply(nil)
     }
 
     func allow(findingID: String, confirmed: Bool, reply: @escaping (String?) -> Void) {
@@ -470,22 +491,8 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
             }
             reply(nil)
         } catch {
-            reply("Couldn't save: \(error)")
+            reply("Couldn't save your choice, so this may be flagged again. \(OwnerMessages.explain(error))")
         }
-    }
-
-    /// Stops a startup job before its plist is quarantined, but only when the loaded job with
-    /// that label really comes from this plist. A hostile plist can claim any label, including
-    /// OpenScout's own or another security tool's.
-    private func stopJobIfItOwns(plistPath: String, label: String) {
-        guard !label.hasPrefix("com.jaredjordan.openscout") else { return }
-        let target = "gui/\(getuid())/\(label)"
-        let printed = ProcessCommandRunner().run("/bin/launchctl", ["print", target], timeout: 15)
-        guard printed.exitCode == 0,
-              printed.stdout.split(whereSeparator: \.isNewline).contains(where: {
-                  $0.trimmingCharacters(in: .whitespaces) == "path = \(plistPath)"
-              }) else { return }
-        _ = ProcessCommandRunner().run("/bin/launchctl", ["bootout", target], timeout: 15)
     }
 
     func quarantineRecords(reply: @escaping (Data?, String?) -> Void) {
@@ -496,14 +503,19 @@ final class HelperService: NSObject, OpenScoutHelperProtocol, @unchecked Sendabl
         guard let id = UUID(uuidString: recordID) else { return reply("Unknown item") }
         do {
             let record = try quarantineStore.restore(id: id)
-            // Restoring allows these exact bytes, so the same file isn't flagged again.
-            try allowStore.allow(AllowEntry(path: record.originalPath, sha256: record.sha256,
-                                            reason: "Restored from quarantine",
-                                            programIdentity: record.finding.evidence.programIdentity))
-            store.log("Restored \(URL(fileURLWithPath: record.originalPath).lastPathComponent)")
-            reply(nil)
+            let name = URL(fileURLWithPath: record.originalPath).lastPathComponent
+            store.log("Restored \(name)")
+            do {
+                // Restoring allows these exact bytes, so the same file isn't flagged again.
+                try allowStore.allow(AllowEntry(path: record.originalPath, sha256: record.sha256,
+                                                reason: "Restored from quarantine",
+                                                programIdentity: record.finding.evidence.programIdentity))
+                reply(nil)
+            } catch {
+                reply("\(name) is back where it was, but OpenScout couldn't save that you allowed it, so it may be flagged again. \(OwnerMessages.explain(error))")
+            }
         } catch {
-            reply("Couldn't restore: \(error)")
+            reply("Couldn't restore it. \(OwnerMessages.explain(error))")
         }
     }
 
@@ -573,8 +585,12 @@ extension HelperService: UNUserNotificationCenterDelegate {
                                                   userInfo: response.notification.request.content.userInfo)
         switch command {
         case .quarantine(let id):
-            quarantine(findingID: id) { [weak self] problem in
-                if let problem { self?.store.log("Quarantine from a notification: \(problem)") }
+            quarantine(findingID: id) { note, problem in
+                if let problem {
+                    Notifier.postNote(title: "Quarantine didn't work", body: problem)
+                } else if let note {
+                    Notifier.postNote(title: "Startup item quarantined", body: note)
+                }
             }
         case .review:
             _ = ProcessCommandRunner().run("/usr/bin/open", ["-b", "com.jaredjordan.openscout"], timeout: 15)

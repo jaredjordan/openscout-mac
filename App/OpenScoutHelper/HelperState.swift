@@ -20,6 +20,10 @@ struct PersistedState: Codable {
     var downloadProblems: [String] = []
     /// Result of the last `clamscan --version` self-test.
     var engineSelfTestPassed: Bool = false
+    /// The last finished scan of each kind, with what it couldn't check. Optional so state saved
+    /// by an older version still loads.
+    var lastQuickResult: ScanSummary?
+    var lastFullResult: ScanSummary?
 }
 
 /// Where OpenScout keeps its data. Owner-only.

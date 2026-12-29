@@ -19,7 +19,7 @@ open OpenScout.xcodeproj    # build and run the OpenScout scheme (Debug)
 | 2 | Helper running | `launchctl print gui/$(id -u)/com.jaredjordan.openscout.helper` | State is running |
 | 3 | Full Disk Access | Skip it on first run | The menu reads "Not fully protected". Granting it clears that within about 10 seconds |
 | 4 | Engine missing | Before ClamAV definitions download | The menu reads "Not fully protected" with the reason, never "All clear" |
-| 5 | Definitions | Menu > Update Definitions | Overview shows a definitions version. Calling it again within an hour is refused |
+| 5 | Definitions | Menu > Update Virus List | Overview shows a definitions version. Calling it again within an hour is refused |
 | 6 | Startup item alert | `cp tests/OpenScoutCoreTests/Fixtures/com.update.helper.plist ~/Library/LaunchAgents/` | A finding appears within 10 seconds. The notification shows Quarantine and Review, never Allow |
 | 7 | Quarantine | Quarantine that finding | The plist leaves LaunchAgents. Quarantine lists it. The payload in `~/Library/Application Support/OpenScout/Quarantine/<id>/` is mode 0400 |
 | 8 | Restore | Restore it from Quarantine | The plist is back with its original permissions and isn't flagged again. Remove it by hand afterward |
@@ -29,3 +29,6 @@ open OpenScout.xcodeproj    # build and run the OpenScout scheme (Debug)
 | 12 | XPC restriction (stranger) | Debug build: ad-hoc sign a tiny tool with identifier `com.example.x` and connect to the Mach service | The connection is refused |
 | 13 | Definition rollback | Install twice, then call `DefinitionStore.rollback` from a test build, or swap `current`/`previous` and restart the helper | The previous version is back in Overview |
 | 14 | Helper dies | `launchctl kill SIGKILL gui/$(id -u)/com.jaredjordan.openscout.helper` | Within about 10 seconds the menu stops showing "All clear" |
+| 15 | Nothing hidden | With Full Disk Access off, start a scan while a finding is open | The menu shows the scan with Pause and Stop, the finding, and the Full Disk Access line together |
+| 16 | What was missed | Let a quick scan finish with an unreadable file in Downloads | The menu says how many couldn't be checked. Not Checked names the file and why |
+| 17 | Errors stay | Quarantine an item, put a new file with the same name in its old place, then Restore | A plain message says a file is already there. It stays until Dismiss is pressed |

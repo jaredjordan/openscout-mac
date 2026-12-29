@@ -91,5 +91,14 @@ public enum Notifier {
             center.add(request)
         }
     }
+
+    /// Says how something went that was started from a notification, where no window is open to show it.
+    public static func postNote(title: String, body: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
 }
 #endif

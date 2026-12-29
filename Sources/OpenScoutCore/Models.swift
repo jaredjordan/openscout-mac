@@ -40,11 +40,14 @@ public struct Evidence: Codable, Equatable, Sendable {
     public var notarized: Bool?
     /// For a startup item, the program it runs (see StartupApproval).
     public var programIdentity: String?
+    /// How the signature check went. nil when nobody checked, which is never shown as unsigned.
+    public var signatureStatus: SignatureStatus?
 
     public init(path: String, sha256: String? = nil, engine: Engine, ruleID: String,
                 matchDetail: String? = nil, definitionsVersion: String? = nil,
                 signer: String? = nil, teamID: String? = nil, notarized: Bool? = nil,
-                programIdentity: String? = nil) {
+                programIdentity: String? = nil, signatureStatus: SignatureStatus? = nil) {
+        self.signatureStatus = signatureStatus
         self.programIdentity = programIdentity
         self.path = path
         self.sha256 = sha256

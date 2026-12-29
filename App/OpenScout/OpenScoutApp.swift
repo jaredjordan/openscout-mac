@@ -28,7 +28,7 @@ struct OpenScoutApp: App {
         Window("Set Up OpenScout", id: "setup") {
             FirstRunView(finished: $finishedFirstRun)
                 .environmentObject(model)
-                .frame(width: 520, height: 420)
+                .frame(width: 560, height: 540)
         }
         .windowResizability(.contentSize)
 

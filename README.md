@@ -6,7 +6,14 @@ OpenScout is free, with no paid tier, trial, account, ads or telemetry. Every ch
 
 ## Status
 
-Current version: 0.1.0-alpha.10 (pre-beta). Every iteration gets a new version, a CHANGELOG.md entry and a git tag. See [docs/decisions/0004-versioning.md](docs/decisions/0004-versioning.md). Version 0.1 is in development. See the open [issues](https://github.com/jaredjordan/openscout-mac/issues) and the milestones v1, v2 and v3. Live blocking waits on Apple's Endpoint Security approval.
+Current version: 0.1.0-alpha.11 (pre-beta). Every iteration gets a new version, a CHANGELOG.md entry and a git tag. See [docs/decisions/0004-versioning.md](docs/decisions/0004-versioning.md). Version 0.1 is in development. See the open [issues](https://github.com/jaredjordan/openscout-mac/issues) and the milestones v1, v2 and v3. Live blocking waits on Apple's Endpoint Security approval.
+
+## What leaves your Mac
+
+OpenScout doesn't send your files, or their names, anywhere on its own. Two things do go out:
+
+- **Virus list updates.** About every 4 hours (every hour until there's a first list), ClamAV's updater contacts ClamAV's servers. It sends its version, the type of Mac, and a random ID number that stays the same each time. Like any website, the servers also see your internet address.
+- **False-alarm reports.** Only when you press Report False Positive. It opens a GitHub page filled in with the file's fingerprint, its maker, and the rule that flagged it. It becomes public if you submit it.
 
 ## Known limitations in 0.1
 

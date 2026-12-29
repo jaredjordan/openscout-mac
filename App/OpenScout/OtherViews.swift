@@ -50,9 +50,13 @@ struct FirstRunView: View {
                 if let helperError { Text(helperError).foregroundStyle(.secondary) }
             case 1:
                 Text("Turn on Full Disk Access").font(.title2.bold())
-                Text("Malware hides in Mail, Messages and Safari downloads. macOS keeps those folders private until you allow access. Nothing leaves your Mac.")
+                Text("Malware hides in Mail, Messages and Safari downloads. macOS keeps those folders private until you allow access. \(OwnerMessages.filesStay)")
+                Text(OwnerMessages.updaterSends).font(.callout).foregroundStyle(.secondary)
                 Text(model.status?.fullDiskAccess == true ? "Full Disk Access is on." : "Waiting for Full Disk Access…")
                     .foregroundStyle(.secondary)
+                if model.status?.fullDiskAccess == false {
+                    Text(OwnerMessages.fullDiskAccessLooksOn).font(.callout).foregroundStyle(.secondary)
+                }
             default:
                 Text("Choose your first scan").font(.title2.bold())
                 Text("A quick scan checks your apps and Downloads. It starts now and runs in the background. With many apps, it can take several hours.")
@@ -114,8 +118,9 @@ struct SettingsView: View {
                        isOn: binding(settings.liveActivityEnabled) { $0.liveActivityEnabled = $1 })
             }
             Section("Privacy") {
-                Text("OpenScout sends nothing about your files anywhere. Fingerprint lookups are planned as an opt-in setting.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(OwnerMessages.filesStay)
+                Text(OwnerMessages.updaterSends).foregroundStyle(.secondary)
+                Text(OwnerMessages.reportSends).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

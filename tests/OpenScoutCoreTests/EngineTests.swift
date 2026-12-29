@@ -143,7 +143,9 @@ final class EngineTests: XCTestCase {
         let engine = ClamAVEngine(clamscanPath: "/c", databaseDirectory: "/db", runner: runner)
         let odd = "/x\ny"
         runner.results["/c"] = CommandResult(exitCode: 2, stdout: "\(odd): Heuristics.Limits.Exceeded.MaxScanSize FOUND\n")
-        XCTAssertEqual(engine.scan(paths: [odd]), EngineScanResult(skipped: [odd]))
+        var expected = EngineScanResult(skipped: [odd])
+        expected.skipReasons = [odd: .hitLimit]
+        XCTAssertEqual(engine.scan(paths: [odd]), expected)
 
         runner.results["/c"] = CommandResult(exitCode: 2, stdout: "\(odd): Heuristics.Limits.Exceeded.MaxScanSize FOUND\n",
                                              stderr: "LibClamAV Error: something else")

@@ -29,12 +29,23 @@ public struct HelperStatus: Codable, Equatable, Sendable {
     /// A first definitions set held because it flagged apps on this Mac, waiting for the person.
     /// Optional so an older helper's reply still decodes.
     public var heldDefinitions: HeldDefinitionsSummary?
+    /// The last finished scan of each kind, with what it couldn't check. nil until one finishes
+    /// on a version that keeps this.
+    public var lastQuickResult: ScanSummary?
+    public var lastFullResult: ScanSummary?
+    /// Findings whose file is no longer there.
+    public var missingFindings: [UUID]?
 
     public init(mark: MarkState, accessibilityLabel: String, fullDiskAccess: Bool?, lastQuickScan: Date?,
                 lastFullScan: Date?, lastDefinitionsUpdate: Date?, definitionsVersion: String?,
                 scanProgress: Double?, scanPaused: Bool, findings: [Finding], startupItems: [StartupItem],
                 posture: [PostureResult], recentActivity: [ActivityEntry], settings: ScanSettings,
-                problems: [String]?, heldDefinitions: HeldDefinitionsSummary? = nil) {
+                problems: [String]?, heldDefinitions: HeldDefinitionsSummary? = nil,
+                lastQuickResult: ScanSummary? = nil, lastFullResult: ScanSummary? = nil,
+                missingFindings: [UUID]? = nil) {
+        self.lastQuickResult = lastQuickResult
+        self.lastFullResult = lastFullResult
+        self.missingFindings = missingFindings
         self.mark = mark
         self.accessibilityLabel = accessibilityLabel
         self.fullDiskAccess = fullDiskAccess
@@ -91,7 +102,10 @@ public struct ActivityEntry: Codable, Equatable, Identifiable, Sendable {
     func pauseScan(reply: @escaping (String?) -> Void)
     func resumeScan(reply: @escaping (String?) -> Void)
     func stopScan(reply: @escaping (String?) -> Void)
-    func quarantine(findingID: String, reply: @escaping (String?) -> Void)
+    /// Replies with what quarantining did and didn't do, or with why it failed.
+    func quarantine(findingID: String, reply: @escaping (_ note: String?, _ problem: String?) -> Void)
+    /// Takes a finding off the list when its file is gone. The helper checks that it is.
+    func removeMissing(findingID: String, reply: @escaping (String?) -> Void)
     /// Second step of Allow. The app must have shown the consequence and been confirmed.
     func allow(findingID: String, confirmed: Bool, reply: @escaping (String?) -> Void)
     func quarantineRecords(reply: @escaping (Data?, String?) -> Void)

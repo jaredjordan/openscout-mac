@@ -5,6 +5,7 @@ import SwiftUI
 enum SidebarItem: String, CaseIterable, Identifiable {
     case overview = "Overview"
     case findings = "Findings"
+    case notChecked = "Not Checked"
     case startupItems = "Startup Items"
     case quarantine = "Quarantine"
     case changes = "Changes"
@@ -15,6 +16,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         switch self {
         case .overview: return "gauge.with.dots.needle.33percent"
         case .findings: return "exclamationmark.shield"
+        case .notChecked: return "questionmark.folder"
         case .startupItems: return "power"
         case .quarantine: return "archivebox"
         case .changes: return "list.bullet.rectangle"
@@ -36,12 +38,16 @@ struct MainWindow: View {
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
         } detail: {
+            VStack(spacing: 0) {
+            NoticeBar()
             switch selection ?? .findings {
             case .overview: OverviewView()
             case .findings: FindingsView(showInspector: $showInspector)
+            case .notChecked: NotCheckedView()
             case .startupItems: StartupItemsView()
             case .quarantine: QuarantineView()
             case .changes: ChangesView()
+            }
             }
         }
         .toolbar {
@@ -51,7 +57,7 @@ struct MainWindow: View {
                 }
                 .help("Hide home-folder paths while screen sharing")
                 Button { model.scanNow() } label: { Label("Scan Now", systemImage: "magnifyingglass") }
-                    .disabled(model.mark == .scanning)
+                    .disabled(model.status == nil || model.status?.scanProgress != nil)
             }
         }
         .onChange(of: model.selectedFindingID) { _, id in
@@ -69,6 +75,9 @@ struct MainWindow: View {
         switch item {
         case .findings: return model.status?.findings.count ?? 0
         case .quarantine: return model.quarantine.count
+        case .notChecked:
+            return [model.status?.lastQuickResult, model.status?.lastFullResult].compactMap { $0 }
+                .reduce(0) { $0 + $1.skippedFiles + $1.skippedFolders }
         default: return 0
         }
     }
@@ -101,11 +110,40 @@ struct OverviewView: View {
                     Text("Held \(held.heldAt.formatted(date: .abbreviated, time: .shortened))")
                 }
             }
+            if let progress = model.status?.scanProgress {
+                Section("Scan running now") {
+                    ProgressView(value: progress) {
+                        Text("\(model.status?.scanPaused == true ? "Paused" : "Scanning"), \(Int(progress * 100))% done")
+                    }
+                    HStack {
+                        if model.status?.scanPaused == true {
+                            Button("Resume") { model.resume() }
+                        } else {
+                            Button("Pause") { model.pause() }
+                        }
+                        Button("Stop") { model.stop() }
+                    }
+                }
+            }
+            if let problems = model.status?.problems, !problems.isEmpty {
+                Section("Problems") {
+                    ForEach(problems, id: \.self) { Text($0).textSelection(.enabled) }
+                }
+            }
+            if let status = model.status, status.fullDiskAccess != true {
+                Section("Full Disk Access") {
+                    Text(status.fullDiskAccess == false ? OwnerMessages.fullDiskAccessOff : OwnerMessages.fullDiskAccessUnknown)
+                    if status.fullDiskAccess == false {
+                        Text(OwnerMessages.fullDiskAccessLooksOn).foregroundStyle(.secondary)
+                    }
+                    Button("Open Privacy Settings…") { PrivacySettings.openFullDiskAccess() }
+                }
+            }
             Section("Protection") {
                 LabeledContent("Status", value: model.mark.headline)
                 LabeledContent("Full Disk Access", value: describe(model.status?.fullDiskAccess))
-                LabeledContent("Last quick scan", value: describe(model.status?.lastQuickScan))
-                LabeledContent("Last full scan", value: describe(model.status?.lastFullScan))
+                LabeledContent("Last quick scan", value: describe(model.status?.lastQuickResult, model.status?.lastQuickScan))
+                LabeledContent("Last full scan", value: describe(model.status?.lastFullResult, model.status?.lastFullScan))
                 LabeledContent("Definitions", value: model.status?.definitionsVersion ?? "Not downloaded yet")
             }
             Section("Watched live") {
@@ -153,8 +191,11 @@ struct OverviewView: View {
         }
     }
 
-    private func describe(_ date: Date?) -> String {
-        date.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "Never"
+    private func describe(_ result: ScanSummary?, _ date: Date?) -> String {
+        if let result {
+            return "\(result.finishedAt.formatted(date: .abbreviated, time: .shortened)), \(OwnerMessages.scanResult(result))"
+        }
+        return date.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "Never"
     }
 }
 
@@ -168,6 +209,7 @@ struct FindingsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
                     Text(finding.title).font(.headline)
+                    if model.isMissing(finding) { Text("File is gone").foregroundStyle(.secondary) }
                     Spacer()
                     Text(finding.foundAt.formatted(date: .omitted, time: .shortened))
                         .foregroundStyle(.secondary)
@@ -189,6 +231,60 @@ struct FindingsView: View {
                 FindingInspector(finding: finding)
             } else {
                 ContentUnavailableView("Select a finding", systemImage: "sidebar.right")
+            }
+        }
+    }
+}
+
+/// Results of the owner's actions, above every section. Each one stays until it's dismissed.
+struct NoticeBar: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        ForEach(model.notices) { notice in
+            HStack(alignment: .top) {
+                Image(systemName: notice.isProblem ? "exclamationmark.triangle" : "info.circle")
+                    .accessibilityLabel(notice.isProblem ? "Didn't work" : "Done")
+                Text(notice.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("Dismiss") { model.dismiss(notice) }.controlSize(.small)
+            }
+            .padding(10)
+            .background(.quaternary)
+            Divider()
+        }
+    }
+}
+
+/// Every file and folder the last scans couldn't check, and why.
+struct NotCheckedView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        List {
+            section("Last quick scan", model.status?.lastQuickResult)
+            section("Last full scan", model.status?.lastFullResult)
+            Section("Left out on purpose") {
+                Text("Every scan skips cache folders, which hold temporary copies, OpenScout's own folder, and shortcuts that point to other files. The live check of Downloads waits until a download has finished.")
+            }
+        }
+        .navigationTitle("Not Checked")
+    }
+
+    @ViewBuilder
+    private func section(_ title: String, _ summary: ScanSummary?) -> some View {
+        Section(title) {
+            if let summary {
+                Text("\(summary.finishedAt.formatted(date: .abbreviated, time: .shortened)): \(OwnerMessages.scanResult(summary)). \(summary.filesChecked.formatted()) files checked.")
+                ForEach(summary.gaps, id: \.self) { gap in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.display(gap.path)).textSelection(.enabled)
+                        Text(gap.reason.plainWords).foregroundStyle(.secondary)
+                    }
+                }
+                if summary.unlistedGaps > 0 { Text("And \(summary.unlistedGaps) more that aren't listed here.") }
+            } else {
+                Text("No list yet. It appears after the next scan of this kind finishes.").foregroundStyle(.secondary)
             }
         }
     }

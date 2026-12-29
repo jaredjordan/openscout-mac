@@ -7,6 +7,8 @@ public struct ScanReport: Equatable, Sendable {
     public var engineErrors: [String]
     /// Files skipped by design, such as files over ClamAV's size limit. Shown, not hidden.
     public var skipped: [String] = []
+    /// The same files with the reason for each.
+    public var gaps: [ScanGap] = []
     /// The scan was stopped or paused partway. These files haven't all been scanned.
     public var interrupted = false
 
@@ -18,8 +20,15 @@ public struct ScanService: Sendable {
     public var engines: [ScanEngine]
     public var allowStore: AllowStore?
     public var definitionsVersion: String?
+    /// Checks who made a flagged file. Without it, findings say the maker wasn't checked.
+    public var signature: (@Sendable (String) -> SignatureInfo)?
+    /// Most signature checks in one run, so a bad definitions set that flags thousands of files
+    /// can't hold up a scan. Files past it read "Not checked".
+    static let maxSignatureChecks = 50
 
-    public init(engines: [ScanEngine], allowStore: AllowStore? = nil, definitionsVersion: String? = nil) {
+    public init(engines: [ScanEngine], allowStore: AllowStore? = nil, definitionsVersion: String? = nil,
+                signature: (@Sendable (String) -> SignatureInfo)? = nil) {
+        self.signature = signature
         self.engines = engines
         self.allowStore = allowStore
         self.definitionsVersion = definitionsVersion
@@ -35,23 +44,31 @@ public struct ScanService: Sendable {
         var findings: [Finding] = []
         var errors: [String] = []
         var skipped: [String] = []
+        var reasons: [String: GapReason] = [:]
         var hashes: [String: String] = [:]
+        var signatures: [String: SignatureInfo] = [:]
         var interrupted = false
         for engine in engines where !interrupted {
             let result = engine.scan(paths: paths)
             errors += result.errors.map { "\(engine.engine.rawValue): \($0)" }
             skipped += result.skipped
+            reasons.merge(result.skipReasons) { first, _ in first }
             interrupted = result.interrupted
             for match in result.matches {
                 let sha = hashes[match.path] ?? (try? Hashing.sha256(fileAt: URL(fileURLWithPath: match.path)))
                 hashes[match.path] = sha
                 if let sha, allowStore?.isAllowed(path: match.path, sha256: sha) == true { continue }
-                findings.append(FindingBuilder.finding(for: match, sha256: sha,
-                                                       definitionsVersion: definitionsVersion, now: now))
+                if signatures[match.path] == nil, signatures.count < Self.maxSignatureChecks {
+                    signatures[match.path] = signature?(match.path)
+                }
+                findings.append(FindingBuilder.finding(for: match, sha256: sha, definitionsVersion: definitionsVersion,
+                                                       signature: signatures[match.path], now: now))
             }
         }
-        return ScanReport(scannedFiles: paths.count, findings: findings, engineErrors: errors,
-                          skipped: Array(Set(skipped)).sorted(), interrupted: interrupted)
+        let unique = Array(Set(skipped)).sorted()
+        return ScanReport(scannedFiles: paths.count, findings: findings, engineErrors: errors, skipped: unique,
+                          gaps: unique.map { ScanGap(path: $0, reason: reasons[$0] ?? .unreadable) },
+                          interrupted: interrupted)
     }
 }
 

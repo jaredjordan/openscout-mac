@@ -34,6 +34,8 @@ public struct EngineScanResult: Equatable, Sendable {
     public var errors: [String]
     /// Files the engine skipped by design (for example over ClamAV's size limit).
     public var skipped: [String]
+    /// Why each skipped file was skipped. A file missing here couldn't be read.
+    public var skipReasons: [String: GapReason] = [:]
     /// The scan was stopped or paused partway, so these files still need scanning.
     public var interrupted = false
 
@@ -72,6 +74,13 @@ func fileByteCount(atPath path: String, fileManager: FileManager = .default) -> 
     if let number = size as? UInt { return Int64(clamping: number) }
     if let number = size as? Int { return Int64(number) }
     return nil
+}
+
+/// True only when nothing is at `path`. A file OpenScout isn't allowed to see isn't missing.
+public func isMissing(atPath path: String) -> Bool {
+    var info = stat()
+    guard lstat(path, &info) != 0 else { return false }
+    return errno == ENOENT || errno == ENOTDIR
 }
 
 /// True when the system refuses to let OpenScout read a file that's there: its permissions forbid
@@ -148,18 +157,23 @@ public struct ClamAVEngine: ScanEngine {
             out.matches += batch.matches
             out.errors += batch.errors
             out.skipped += batch.skipped
+            out.skipReasons.merge(batch.skipReasons) { first, _ in first }
             out.interrupted = batch.interrupted
         }
         out.skipped += oversized + blocked
+        for path in oversized { out.skipReasons[path] = .tooLarge }
+        for path in blocked { out.skipReasons[path] = .notAllowed }
         for path in alone where !out.interrupted {
             let single = scanSingleUnsafe(path)
             out.interrupted = single.interrupted
             out.matches += single.matches
             out.errors += single.errors
             out.skipped += single.skipped
+            out.skipReasons.merge(single.skipReasons) { first, _ in first }
         }
         for path in partial where !out.skipped.contains(path) && !out.matches.contains(where: { $0.path == path }) {
             out.skipped.append(path)
+            out.skipReasons[path] = .tooLarge
         }
         return out
     }
@@ -230,7 +244,12 @@ public struct ClamAVEngine: ScanEngine {
         let parsed = Self.parse(result.stdout).filter { isWithin($0.path, inputs: inputs, recursive: recursive) }
         var out = EngineScanResult()
         for match in parsed {
-            if match.ruleID.hasPrefix(Self.limitsPrefix) { out.skipped.append(match.path) } else { out.matches.append(match) }
+            if match.ruleID.hasPrefix(Self.limitsPrefix) {
+                out.skipped.append(match.path)
+                out.skipReasons[match.path] = .hitLimit
+            } else {
+                out.matches.append(match)
+            }
         }
         switch result.exitCode {
         case 0:
@@ -283,17 +302,23 @@ public struct ClamAVEngine: ScanEngine {
         case 1:
             // One input, so any detection belongs to it. The signature is on the last FOUND line.
             let signature = Self.lastSignature(result.stdout) ?? "Unknown"
-            if signature.hasPrefix(Self.limitsPrefix) { return EngineScanResult(skipped: [path]) }
+            if signature.hasPrefix(Self.limitsPrefix) { return Self.limited(path) }
             return EngineScanResult(matches: [EngineMatch(engine: .clamAV, path: path, ruleID: signature,
                                                           detail: "ClamAV signature \(signature)")])
         default:
             // Exit 2 with nothing but a limit alert means the file passed a ClamAV limit.
             if result.stderr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                let signature = Self.lastSignature(result.stdout), signature.hasPrefix(Self.limitsPrefix) {
-                return EngineScanResult(skipped: [path])
+                return Self.limited(path)
             }
             return EngineScanResult(errors: ["clamscan exited \(result.exitCode) on a file scanned on its own"])
         }
+    }
+
+    private static func limited(_ path: String) -> EngineScanResult {
+        var out = EngineScanResult(skipped: [path])
+        out.skipReasons[path] = .hitLimit
+        return out
     }
 
     /// The signature on the last FOUND line of clamscan's output, if there is one.
@@ -455,7 +480,7 @@ public struct YaraEngine: ScanEngine {
 /// Turns raw engine matches into findings people can read.
 public enum FindingBuilder {
     public static func finding(for match: EngineMatch, sha256: String?, definitionsVersion: String?,
-                               now: Date = Date()) -> Finding {
+                               signature: SignatureInfo? = nil, now: Date = Date()) -> Finding {
         let name = URL(fileURLWithPath: match.path).lastPathComponent
         return Finding(
             title: "Known malware pattern in \(name)",
@@ -463,7 +488,9 @@ public enum FindingBuilder {
             recommendation: "Recommended: Quarantine. You can undo this.",
             severity: .high,
             evidence: Evidence(path: match.path, sha256: sha256, engine: match.engine, ruleID: match.ruleID,
-                               matchDetail: match.detail, definitionsVersion: definitionsVersion),
+                               matchDetail: match.detail, definitionsVersion: definitionsVersion,
+                               signer: signature?.authority, teamID: signature?.teamID,
+                               notarized: signature?.notarized, signatureStatus: signature?.status),
             foundAt: now)
     }
 
@@ -534,7 +561,7 @@ public enum FindingBuilder {
             evidence: Evidence(path: item.plistPath, sha256: item.plistSHA256, engine: .startupWatcher,
                                ruleID: ruleID, matchDetail: item.program.map { "Runs \($0)" },
                                signer: signature?.authority, teamID: signature?.teamID,
-                               notarized: signature?.notarized),
+                               notarized: signature?.notarized, signatureStatus: signature?.status),
             foundAt: now)
     }
 }

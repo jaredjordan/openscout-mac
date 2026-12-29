@@ -9,9 +9,12 @@ public struct QuarantineRecord: Codable, Equatable, Identifiable, Sendable {
     public var quarantinedAt: Date
     /// The finding that caused the move, with its full evidence, so a false-positive report has it.
     public var finding: Finding
+    /// What quarantining did and didn't do, in plain words. nil on records from before it was kept.
+    public var note: String?
 
     public init(id: UUID, originalPath: String, originalPermissions: Int, sha256: String,
-                quarantinedAt: Date, finding: Finding) {
+                quarantinedAt: Date, finding: Finding, note: String? = nil) {
+        self.note = note
         self.id = id
         self.originalPath = originalPath
         self.originalPermissions = originalPermissions
@@ -47,7 +50,8 @@ public final class QuarantineStore: @unchecked Sendable {
     }
 
     @discardableResult
-    public func quarantine(fileAt url: URL, finding: Finding, now: Date = Date()) throws -> QuarantineRecord {
+    public func quarantine(fileAt url: URL, finding: Finding, note: String? = nil,
+                           now: Date = Date()) throws -> QuarantineRecord {
         lock.lock(); defer { lock.unlock() }
         let path = url.path
         guard let attrs = try? fileManager.attributesOfItem(atPath: path) else {
@@ -67,7 +71,7 @@ public final class QuarantineStore: @unchecked Sendable {
         let payload = folder.appendingPathComponent("payload")
         // Write the record first: a moved file must never exist without a record to restore it.
         let record = QuarantineRecord(id: id, originalPath: path, originalPermissions: permissions,
-                                      sha256: sha, quarantinedAt: now, finding: finding)
+                                      sha256: sha, quarantinedAt: now, finding: finding, note: note)
         do {
             try JSONEncoder.openScout.encode(record)
                 .write(to: folder.appendingPathComponent("record.json"), options: .atomic)
